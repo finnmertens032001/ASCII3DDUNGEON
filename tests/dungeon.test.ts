@@ -38,6 +38,12 @@ const {
   MAP_H,
   PLAYER_SPEED,
   PLAYER_RADIUS,
+  DEFAULT_SETTINGS,
+  RESOLUTION_PRESETS,
+  computeVirtualViewport,
+  computeAdaptiveLightRadius,
+  COLOR_STRINGS,
+  sanitizeSettings,
 } = loadGameClasses();
 
 test('seeded 80x56 architectural dungeon is deterministic with varied wall styles, heights, torches, and centerpiece', () => {
@@ -202,11 +208,19 @@ test('player movement normalizes diagonal speed and slides cleanly along walls',
   assert.ok(p2.y <= wallY + 1 - p2.radius + 1e-4, 'Expected player not to tunnel into south wall');
 });
 
-test('fog of war tracks explored walkable percentage accurately', () => {
+test('fog of war tracks explored walkable percentage and dirties only changed chunks', () => {
   const map = new DungeonMap(MAP_W, MAP_H, 12345);
-  map.updateFogOfWar(map.spawn.x, map.spawn.y);
+  map.dirtyChunks.fill(0);
+  map.updateFogOfWar(map.spawn.x, map.spawn.y, true);
   const initialPct = map.getExploredPercent();
   assert.ok(initialPct > 0 && initialPct < 100, `Initial explored % should be between 1 and 99, got ${initialPct}`);
+  const dirtyAfterSpawn = (Array.from(map.dirtyChunks) as number[]).reduce((acc, v) => acc + v, 0);
+  assert.ok(dirtyAfterSpawn > 0 && dirtyAfterSpawn < map.dirtyChunks.length, `Expected only nearby chunks dirty, got ${dirtyAfterSpawn}/${map.dirtyChunks.length}`);
+
+  // Simulate standing still: no extra chunks dirtied
+  map.dirtyChunks.fill(0);
+  map.updateFogOfWar(map.spawn.x, map.spawn.y, false);
+  assert.equal((Array.from(map.dirtyChunks) as number[]).reduce((acc, v) => acc + v, 0), 0);
 
   // Reveal the room farthest from spawn
   let farthest = map.rooms[0];
@@ -223,4 +237,54 @@ test('fog of war tracks explored walkable percentage accurately', () => {
   map.updateFogOfWar(targetX + 0.5, targetY + 0.5);
   const nextPct = map.getExploredPercent();
   assert.ok(nextPct > initialPct, `Expected explored % to increase from ${initialPct} to > ${initialPct}, got ${nextPct}`);
+});
+
+test('virtual resolution presets, aspect ratio, integer scaling, color LUT, and settings sanitization', () => {
+  assert.equal(DEFAULT_SETTINGS.resolutionPreset, '800x600');
+  assert.equal(DEFAULT_SETTINGS.aspectRatio, '4:3');
+  assert.deepEqual(Array.from(RESOLUTION_PRESETS), ['640x480', '800x600', '1024x768', 'Native']);
+
+  const v640_43 = computeVirtualViewport('640x480', '4:3', 1440, 900, 1, false);
+  assert.equal(v640_43.virtualW, 640);
+  assert.equal(v640_43.virtualH, 480);
+
+  const v640_169 = computeVirtualViewport('640x480', '16:9', 1440, 900, 1, false);
+  assert.equal(v640_169.virtualW, 640);
+  assert.equal(v640_169.virtualH, 360);
+
+  const v800_169 = computeVirtualViewport('800x600', '16:9', 1440, 900, 1, false);
+  assert.equal(v800_169.virtualW, 800);
+  assert.equal(v800_169.virtualH, 450);
+
+  const v1024_169 = computeVirtualViewport('1024x768', '16:9', 1440, 900, 1, false);
+  assert.equal(v1024_169.virtualW, 1024);
+  assert.equal(v1024_169.virtualH, 576);
+
+  // Integer scaling at 1920x1080 with 640x480 fits exact 2x = 1280x960 centered
+  const vInt = computeVirtualViewport('640x480', '4:3', 1920, 1080, 1, true);
+  assert.equal(vInt.dstW, 1280);
+  assert.equal(vInt.dstH, 960);
+  assert.equal(vInt.dstX, 320);
+  assert.equal(vInt.dstY, 60);
+
+  // Native 4:3 on 16:9 screen pillarboxes cleanly at DPR=2
+  const vNative = computeVirtualViewport('Native', '4:3', 1600, 900, 2, false);
+  assert.equal(vNative.canvasW, 3200);
+  assert.equal(vNative.canvasH, 1800);
+  assert.equal(vNative.virtualW, 2400);
+  assert.equal(vNative.virtualH, 1800);
+  assert.equal(vNative.dstX, 400);
+
+  // Adaptive fog radius shrinks cleanly for 640x360 and grows for 1024x768
+  assert.ok(computeAdaptiveLightRadius(640, 360) < computeAdaptiveLightRadius(1024, 768));
+
+  // Precomputed color strings populated with valid rgb() entries
+  assert.equal(COLOR_STRINGS.length, 32 * 4 * 32);
+  assert.match(COLOR_STRINGS[0], /^rgb\(\d+,\d+,\d+\)$/);
+
+  // Settings sanitizer rejects invalid values safely
+  const sanitized = sanitizeSettings({ resolutionPreset: '999x999', glowMode: 'ultra', crtEnabled: false });
+  assert.equal(sanitized.resolutionPreset, '800x600');
+  assert.equal(sanitized.glowMode, 'high');
+  assert.equal(sanitized.crtEnabled, false);
 });

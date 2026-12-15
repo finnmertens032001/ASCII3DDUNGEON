@@ -45,40 +45,11 @@
       height: 100%;
       background: #000000;
       outline: none;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
 
     #crt-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 15;
-      pointer-events: none;
-      background-image:
-        repeating-linear-gradient(
-          to bottom,
-          rgba(0, 0, 0, 0) 0px,
-          rgba(0, 0, 0, 0) 2px,
-          rgba(0, 0, 0, 0.24) 2px,
-          rgba(0, 0, 0, 0.24) 3px
-        ),
-        radial-gradient(
-          circle at 50% 50%,
-          rgba(0, 0, 0, 0) 52%,
-          rgba(0, 0, 0, 0.18) 78%,
-          rgba(0, 0, 0, 0.62) 100%
-        );
-      animation: crt-flicker 0.14s infinite alternate;
-    }
-
-    @keyframes crt-flicker {
-      0% { opacity: 0.94; }
-      100% { opacity: 1; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      #crt-overlay { animation: none; }
-    }
-
-    body.no-crt #crt-overlay {
       display: none;
     }
 
@@ -192,19 +163,47 @@
       letter-spacing: 1px;
     }
 
+    .hud-perf {
+      color: #8ee6ff;
+      font-size: 0.88em;
+      letter-spacing: 0.02em;
+      padding: 1px 6px;
+      border: 1px solid rgba(142, 230, 255, 0.28);
+      background: rgba(14, 24, 34, 0.72);
+    }
+
+    .hud-perf[hidden] {
+      display: none;
+    }
+
+    @media (max-width: 980px) {
+      .hud-hide-md {
+        display: none;
+      }
+    }
+
     @media (max-width: 780px) {
       .hud-hide-sm {
         display: none;
       }
     }
 
-    @media (max-width: 560px) {
+    @media (max-width: 680px) {
       #hud-bar {
         padding: 7px 10px;
-        gap: 8px;
+        gap: 6px 10px;
+        flex-wrap: wrap;
+      }
+      .hud-group:first-child {
+        flex: 0 1 auto;
       }
       .hud-quest {
         display: none;
+      }
+      #hud-perf {
+        order: 3;
+        width: 100%;
+        text-align: center;
       }
     }
 
@@ -216,8 +215,8 @@
       display: none;
       align-items: center;
       justify-content: center;
-      padding: 24px;
-      background: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.58) 0%, rgba(0, 0, 0, 0.36) 65%, rgba(0, 0, 0, 0.72) 100%);
+      padding: 16px;
+      background: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.42) 65%, rgba(0, 0, 0, 0.78) 100%);
     }
 
     body[data-state="title"] #title-screen {
@@ -230,13 +229,73 @@
 
     .terminal-panel {
       width: min(520px, 100%);
-      background: rgba(6, 5, 10, 0.95);
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+      background: rgba(6, 5, 10, 0.96);
       border: 1px solid rgba(255, 154, 31, 0.65);
       box-shadow: 0 0 32px rgba(255, 154, 31, 0.14), inset 0 0 24px rgba(107, 63, 212, 0.14);
-      padding: 28px 28px 24px;
+      padding: 22px 24px 20px;
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 14px;
+    }
+
+    .ascii-menu-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .menu-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 34px;
+      padding: 6px 10px;
+      background: rgba(12, 10, 20, 0.85);
+      border: 1px solid rgba(107, 63, 212, 0.32);
+      color: var(--white);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 100ms ease, background-color 100ms ease, color 100ms ease;
+    }
+
+    .menu-item-label::before {
+      content: '  ';
+      color: var(--green);
+      white-space: pre;
+    }
+
+    .menu-item.is-selected,
+    .menu-item:hover,
+    .menu-item:focus-visible {
+      background: rgba(61, 255, 92, 0.12);
+      border-color: var(--green);
+      color: var(--green);
+      outline: none;
+    }
+
+    .menu-item.is-selected .menu-item-label::before,
+    .menu-item:focus-visible .menu-item-label::before {
+      content: '> ';
+    }
+
+    .menu-item-val {
+      color: var(--orange);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .menu-item.is-selected .menu-item-val {
+      color: #ffe066;
+    }
+
+    .menu-item.is-action .menu-item-val {
+      color: var(--green);
     }
 
     .ascii-title-lockup {
@@ -399,6 +458,7 @@
       <button id="btn-menu" class="hud-btn" type="button" aria-label="Open menu (Escape)">[Esc:Menu]</button>
       <span class="hud-level">Level:<span id="hud-level-val">1-1</span><span class="hud-quest">-&gt;Explore the dungeon</span></span>
     </div>
+    <span id="hud-perf" class="hud-perf" aria-label="Performance telemetry">FPS:60 0.0ms 800x600 4:3 C:0</span>
     <div class="hud-group">
       <span class="hud-explored">Explored:<span id="hud-explored-val">0%</span></span>
       <span class="hud-seed hud-hide-sm">Seed:<span id="hud-seed-val" class="hud-seed-val">0</span> <button id="btn-hud-regen" class="hud-btn hud-btn-orange" type="button" aria-label="Generate new dungeon seed (R)">[R]</button></span>
@@ -423,18 +483,61 @@
       </div>
 
       <p class="controls-hint">
-        <span>WASD</span> / <span>Arrows</span> Move &nbsp;·&nbsp; <span>R</span> New Seed &nbsp;·&nbsp; <span>Esc</span> Menu
+        <span>WASD</span> / <span>Arrows</span> Move &nbsp;·&nbsp; <span>R</span> New Seed &nbsp;·&nbsp; <span>F</span> Fullscreen &nbsp;·&nbsp; <span>F3</span> FPS &nbsp;·&nbsp; <span>Esc</span> Menu
       </p>
     </div>
   </section>
 
-  <section id="pause-screen" class="overlay-screen" aria-label="Pause Menu">
+  <section id="pause-screen" class="overlay-screen" aria-label="Pause and Settings Menu">
     <div class="terminal-panel">
-      <h2 class="menu-heading">+== SYSTEM PAUSED ==+</h2>
+      <h2 class="menu-heading">+== SYSTEM SETTINGS ==+</h2>
 
       <div class="stats-line">
         <span>Seed: <strong id="menu-seed-val">0</strong></span>
         <span>Explored: <strong id="menu-explored-val">0%</strong></span>
+      </div>
+
+      <div id="menu-list" class="ascii-menu-list" role="menu" aria-label="Settings Menu">
+        <button type="button" class="menu-item is-selected" data-setting="resolutionPreset" role="menuitem">
+          <span class="menu-item-label">Resolution</span>
+          <span class="menu-item-val" id="val-resolution">800x600</span>
+        </button>
+        <button type="button" class="menu-item" data-setting="aspectRatio" role="menuitem">
+          <span class="menu-item-label">Aspect ratio</span>
+          <span class="menu-item-val" id="val-aspect">4:3</span>
+        </button>
+        <button type="button" class="menu-item" data-setting="integerScaling" role="menuitem">
+          <span class="menu-item-label">Integer scaling</span>
+          <span class="menu-item-val" id="val-integer">Off</span>
+        </button>
+        <button type="button" class="menu-item" data-setting="crtEnabled" role="menuitem">
+          <span class="menu-item-label">CRT effect</span>
+          <span class="menu-item-val" id="val-crt">On</span>
+        </button>
+        <button type="button" class="menu-item" data-setting="chromaticEnabled" role="menuitem">
+          <span class="menu-item-label">Chromatic aberration</span>
+          <span class="menu-item-val" id="val-chromatic">Off</span>
+        </button>
+        <button type="button" class="menu-item" data-setting="glowMode" role="menuitem">
+          <span class="menu-item-label">Glow</span>
+          <span class="menu-item-val" id="val-glow">High</span>
+        </button>
+        <button type="button" class="menu-item" data-setting="showFps" role="menuitem">
+          <span class="menu-item-label">Show FPS</span>
+          <span class="menu-item-val" id="val-fps">On</span>
+        </button>
+        <button type="button" class="menu-item is-action" id="btn-resume" data-action="resume" role="menuitem">
+          <span class="menu-item-label">Resume</span>
+          <span class="menu-item-val">[Esc]</span>
+        </button>
+        <button type="button" class="menu-item is-action" id="btn-regen" data-action="regen" role="menuitem">
+          <span class="menu-item-label">New dungeon</span>
+          <span class="menu-item-val">[R]</span>
+        </button>
+        <button type="button" class="menu-item is-action" id="btn-title" data-action="title" role="menuitem">
+          <span class="menu-item-label">Return to Title</span>
+          <span class="menu-item-val">[Enter]</span>
+        </button>
       </div>
 
       <form id="seed-form" class="seed-row">
@@ -443,12 +546,9 @@
         <button id="btn-apply-seed" class="seed-apply" type="submit">Load Seed</button>
       </form>
 
-      <div class="action-stack">
-        <button id="btn-resume" class="term-cta" type="button">Resume Exploring (Esc)</button>
-        <button id="btn-regen" class="term-secondary" type="button">New Random Dungeon (R)</button>
-        <button id="btn-toggle-crt" class="term-secondary" type="button">CRT Post-Process: On</button>
-        <button id="btn-title" class="term-secondary" type="button">Return to Title</button>
-      </div>
+      <p class="controls-hint">
+        <span>W/S</span> Select &nbsp;·&nbsp; <span>Enter/A/D</span> Change &nbsp;·&nbsp; <span>F</span> Fullscreen &nbsp;·&nbsp; <span>F3</span> FPS &nbsp;·&nbsp; <span>Esc</span> Close
+      </p>
     </div>
   </section>
 
@@ -544,9 +644,124 @@
     const PLAYER_SPEED = 5.8;
     const PLAYER_RADIUS = 0.22;
     const CAMERA_LERP_RATE = 10.5;
+    const FIXED_DT = 1 / 60;
+    const CHUNK_SIZE = 16;
+
+    // Virtual Resolution & Settings Configuration
+    const SETTINGS_STORAGE_KEY = 'crypt25d_settings_v1';
+    const RESOLUTION_PRESETS = ['640x480', '800x600', '1024x768', 'Native'];
+    const ASPECT_RATIOS = ['4:3', '16:9'];
+    const GLOW_MODES = ['off', 'low', 'high'];
+    const DEFAULT_SETTINGS = {
+      resolutionPreset: '800x600',
+      aspectRatio: '4:3',
+      integerScaling: false,
+      crtEnabled: true,
+      chromaticEnabled: false,
+      glowMode: 'high',
+      showFps: true,
+    };
+
+    function sanitizeSettings(raw) {
+      const s = { ...DEFAULT_SETTINGS };
+      if (!raw || typeof raw !== 'object') return s;
+      if (RESOLUTION_PRESETS.includes(raw.resolutionPreset)) s.resolutionPreset = raw.resolutionPreset;
+      if (ASPECT_RATIOS.includes(raw.aspectRatio)) s.aspectRatio = raw.aspectRatio;
+      if (typeof raw.integerScaling === 'boolean') s.integerScaling = raw.integerScaling;
+      if (typeof raw.crtEnabled === 'boolean') s.crtEnabled = raw.crtEnabled;
+      if (typeof raw.chromaticEnabled === 'boolean') s.chromaticEnabled = raw.chromaticEnabled;
+      if (GLOW_MODES.includes(raw.glowMode)) s.glowMode = raw.glowMode;
+      if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
+      return s;
+    }
+
+    function loadSettings() {
+      try {
+        if (typeof localStorage === 'undefined') return { ...DEFAULT_SETTINGS };
+        const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+        if (!raw) return { ...DEFAULT_SETTINGS };
+        return sanitizeSettings(JSON.parse(raw));
+      } catch {
+        return { ...DEFAULT_SETTINGS };
+      }
+    }
+
+    function saveSettings(settings) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+        }
+      } catch {
+        // Ignore blocked storage gracefully
+      }
+    }
+
+    /**
+     * Computes virtual screen pixel dimensions and centered destination blit rectangle.
+     * Ensures aspect ratio (4:3 or 16:9) is strictly preserved with optional integer scaling.
+     */
+    function computeVirtualViewport(preset, aspectRatio, winW, winH, dpr = 1, integerScaling = false) {
+      const safeDpr = clamp(dpr || 1, 1, 2);
+      const canvasW = Math.max(1, Math.floor(winW * safeDpr));
+      const canvasH = Math.max(1, Math.floor(winH * safeDpr));
+      const ratio = aspectRatio === '16:9' ? (16 / 9) : (4 / 3);
+
+      let virtualW;
+      let virtualH;
+      if (preset === 'Native') {
+        if (canvasW / canvasH >= ratio) {
+          virtualH = canvasH;
+          virtualW = Math.max(1, Math.round(canvasH * ratio));
+        } else {
+          virtualW = canvasW;
+          virtualH = Math.max(1, Math.round(canvasW / ratio));
+        }
+      } else {
+        const baseW = preset === '640x480' ? 640 : preset === '1024x768' ? 1024 : 800;
+        virtualW = baseW;
+        virtualH = Math.round(baseW / ratio);
+      }
+
+      let dstW;
+      let dstH;
+      if (integerScaling && preset !== 'Native') {
+        const intScale = Math.floor(Math.min(canvasW / virtualW, canvasH / virtualH));
+        if (intScale >= 1) {
+          dstW = virtualW * intScale;
+          dstH = virtualH * intScale;
+        } else {
+          const fit = Math.min(canvasW / virtualW, canvasH / virtualH);
+          dstW = Math.max(1, Math.round(virtualW * fit));
+          dstH = Math.max(1, Math.round(virtualH * fit));
+        }
+      } else {
+        const fit = Math.min(canvasW / virtualW, canvasH / virtualH);
+        dstW = Math.max(1, Math.round(virtualW * fit));
+        dstH = Math.max(1, Math.round(virtualH * fit));
+      }
+
+      const dstX = Math.floor((canvasW - dstW) * 0.5);
+      const dstY = Math.floor((canvasH - dstH) * 0.5);
+      return {
+        canvasW,
+        canvasH,
+        virtualW,
+        virtualH,
+        dstX,
+        dstY,
+        dstW,
+        dstH,
+        label: `${virtualW}x${virtualH}`,
+      };
+    }
+
+    function computeAdaptiveLightRadius(virtualW, virtualH) {
+      const tilesMin = Math.min(virtualW / CELL_W, virtualH / CELL_H);
+      return clamp(tilesMin * 0.42, 8.5, 16.5);
+    }
 
     // =========================================================================
-    // 2. DETERMINISTIC PRNG & HASHING
+    // 2. DETERMINISTIC PRNG, HASHING & PRECOMPUTED COLOR LOOKUP TABLE
     // =========================================================================
     function createRng(seed) {
       let a = (seed >>> 0) || 1;
@@ -570,51 +785,133 @@
       return v < lo ? lo : v > hi ? hi : v;
     }
 
-    function lerpColorHex(hexA, hexB, t) {
-      const a = parseInt(hexA.slice(1), 16);
-      const b = parseInt(hexB.slice(1), 16);
-      const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
-      const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
-      const r = Math.round(ar + (br - ar) * t);
-      const g = Math.round(ag + (bg - ag) * t);
-      const bl = Math.round(ab + (bb - ab) * t);
-      return `rgb(${r},${g},${bl})`;
-    }
+    // Precomputed Color Lookup Table (Optimization: zero rgb() string allocations in render loop).
+    // 33 color IDs x 4 torch warmth levels x 32 brightness steps = 4,224 static CSS color strings.
+    const BRIGHT_STEPS = 32;
+    const WARM_STEPS = 4;
+    const COLOR_ID = {
+      FLOOR_STONE: 0,
+      FLOOR_SLATE: 1,
+      FLOOR_PURPLE: 2,
+      FLOOR_PUDDLE: 3,
+      WALL_RIM: 4,
+      WALL_RIM_ORNATE: 5,
+      WALL_TOP_BRIGHT: 6,
+      WALL_TOP_DIM: 7,
+      ROUGH_TOP_BRIGHT: 8,
+      ROUGH_TOP_DIM: 9,
+      MOSS_GREEN: 10,
+      MOSS_BRIGHT: 11,
+      CENTER_STAIRS: 12,
+      CENTER_ALTAR: 13,
+      PLAYER_SHADOW: 14,
+      FACE_STONE_0: 15,
+      FACE_STONE_1: 16,
+      FACE_STONE_2: 17,
+      FACE_STONE_3: 18,
+      FACE_STONE_4: 19,
+      FACE_ROUGH_0: 20,
+      FACE_ROUGH_1: 21,
+      FACE_ROUGH_2: 22,
+      TORCH_0: 23,
+      TORCH_1: 24,
+      TORCH_2: 25,
+      TORCH_3: 26,
+      PLAYER_0: 27,
+      PLAYER_1: 28,
+      PLAYER_2: 29,
+      PLAYER_3: 30,
+      PLAYER_4: 31,
+      COUNT: 32,
+    };
 
-    function shadeColor(hex, brightFactor, warmth = 0) {
+    function parseHexRgb(hex) {
       const v = parseInt(hex.slice(1), 16);
-      let r = (v >> 16) & 255;
-      let g = (v >> 8) & 255;
-      let b = v & 255;
-      if (warmth > 0) {
-        const tv = parseInt(PALETTE.torchTint.slice(1), 16);
-        const tr = (tv >> 16) & 255, tg = (tv >> 8) & 255, tb = tv & 255;
-        const w = warmth * 0.78;
-        r = r + (tr - r) * w;
-        g = g + (tg - g) * w;
-        b = b + (tb - b) * w;
-      }
-      const torchLift = 1 + warmth * 0.34;
-      r = Math.min(255, Math.round(r * brightFactor * torchLift));
-      g = Math.min(255, Math.round(g * brightFactor * torchLift));
-      b = Math.min(255, Math.round(b * brightFactor * torchLift));
-      return `rgb(${r},${g},${b})`;
+      return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
     }
 
-    function shadeRgb(rgbStr, brightFactor, warmth = 0) {
-      const m = rgbStr.match(/\d+/g);
-      if (!m) return rgbStr;
-      let r = Number(m[0]), g = Number(m[1]), b = Number(m[2]);
-      if (warmth > 0) {
-        const tv = parseInt(PALETTE.torchTint.slice(1), 16);
-        const tr = (tv >> 16) & 255, tg = (tv >> 8) & 255, tb = tv & 255;
-        const w = warmth * 0.78;
-        r = r + (tr - r) * w;
-        g = g + (tg - g) * w;
-        b = b + (tb - b) * w;
+    function lerpRgbTuple(a, b, t) {
+      return [
+        Math.round(a[0] + (b[0] - a[0]) * t),
+        Math.round(a[1] + (b[1] - a[1]) * t),
+        Math.round(a[2] + (b[2] - a[2]) * t),
+      ];
+    }
+
+    const COLOR_STRINGS = (() => {
+      const baseRgb = new Array(COLOR_ID.COUNT);
+      baseRgb[COLOR_ID.FLOOR_STONE] = parseHexRgb(PALETTE.floorStone);
+      baseRgb[COLOR_ID.FLOOR_SLATE] = parseHexRgb(PALETTE.floorSlate);
+      baseRgb[COLOR_ID.FLOOR_PURPLE] = parseHexRgb(PALETTE.floorPurple);
+      baseRgb[COLOR_ID.FLOOR_PUDDLE] = parseHexRgb(PALETTE.floorPuddle);
+      baseRgb[COLOR_ID.WALL_RIM] = parseHexRgb(PALETTE.wallRim);
+      baseRgb[COLOR_ID.WALL_RIM_ORNATE] = parseHexRgb(PALETTE.wallRimOrnate);
+      baseRgb[COLOR_ID.WALL_TOP_BRIGHT] = parseHexRgb(PALETTE.wallTopBright);
+      baseRgb[COLOR_ID.WALL_TOP_DIM] = parseHexRgb(PALETTE.wallTopDim);
+      baseRgb[COLOR_ID.ROUGH_TOP_BRIGHT] = parseHexRgb(PALETTE.roughTopBright);
+      baseRgb[COLOR_ID.ROUGH_TOP_DIM] = parseHexRgb(PALETTE.roughTopDim);
+      baseRgb[COLOR_ID.MOSS_GREEN] = parseHexRgb(PALETTE.mossGreen);
+      baseRgb[COLOR_ID.MOSS_BRIGHT] = parseHexRgb(PALETTE.mossBright);
+      baseRgb[COLOR_ID.CENTER_STAIRS] = parseHexRgb(PALETTE.centerStairs);
+      baseRgb[COLOR_ID.CENTER_ALTAR] = parseHexRgb(PALETTE.centerAltar);
+      baseRgb[COLOR_ID.PLAYER_SHADOW] = parseHexRgb(PALETTE.playerShadow);
+
+      const fTop = parseHexRgb(PALETTE.wallFaceTop);
+      const fMid = parseHexRgb(PALETTE.wallFaceMid);
+      const fBot = parseHexRgb(PALETTE.wallFaceBot);
+      baseRgb[COLOR_ID.FACE_STONE_0] = fTop;
+      baseRgb[COLOR_ID.FACE_STONE_1] = lerpRgbTuple(fTop, fMid, 0.5);
+      baseRgb[COLOR_ID.FACE_STONE_2] = fMid;
+      baseRgb[COLOR_ID.FACE_STONE_3] = lerpRgbTuple(fMid, fBot, 0.5);
+      baseRgb[COLOR_ID.FACE_STONE_4] = fBot;
+
+      const rTop = parseHexRgb(PALETTE.roughFaceTop);
+      const rBot = parseHexRgb(PALETTE.roughFaceBot);
+      baseRgb[COLOR_ID.FACE_ROUGH_0] = rTop;
+      baseRgb[COLOR_ID.FACE_ROUGH_1] = lerpRgbTuple(rTop, rBot, 0.5);
+      baseRgb[COLOR_ID.FACE_ROUGH_2] = rBot;
+
+      const tWarm = parseHexRgb(PALETTE.torchWarm);
+      const tBright = parseHexRgb(PALETTE.torchBright);
+      for (let i = 0; i < 4; i++) {
+        baseRgb[COLOR_ID.TORCH_0 + i] = lerpRgbTuple(tWarm, tBright, i / 3);
       }
-      const torchLift = 1 + warmth * 0.34;
-      return `rgb(${Math.min(255, Math.round(r * brightFactor * torchLift))},${Math.min(255, Math.round(g * brightFactor * torchLift))},${Math.min(255, Math.round(b * brightFactor * torchLift))})`;
+
+      const pCore = parseHexRgb(PALETTE.playerCore);
+      const pBright = parseHexRgb(PALETTE.playerBright);
+      for (let i = 0; i < 5; i++) {
+        baseRgb[COLOR_ID.PLAYER_0 + i] = lerpRgbTuple(pCore, pBright, (i / 4) * 0.65);
+      }
+
+      const torchTint = parseHexRgb(PALETTE.torchTint);
+      const table = new Array(COLOR_ID.COUNT * WARM_STEPS * BRIGHT_STEPS);
+      for (let cid = 0; cid < COLOR_ID.COUNT; cid++) {
+        const src = baseRgb[cid];
+        for (let wStep = 0; wStep < WARM_STEPS; wStep++) {
+          const warmth = wStep / 3;
+          const wMix = warmth * 0.78;
+          const wr = src[0] + (torchTint[0] - src[0]) * wMix;
+          const wg = src[1] + (torchTint[1] - src[1]) * wMix;
+          const wb = src[2] + (torchTint[2] - src[2]) * wMix;
+          const torchLift = 1 + warmth * 0.34;
+          for (let bStep = 0; bStep < BRIGHT_STEPS; bStep++) {
+            const brightFactor = 0.16 + (bStep / (BRIGHT_STEPS - 1)) * 1.04;
+            const r = Math.min(255, Math.round(wr * brightFactor * torchLift));
+            const g = Math.min(255, Math.round(wg * brightFactor * torchLift));
+            const b = Math.min(255, Math.round(wb * brightFactor * torchLift));
+            table[(cid * WARM_STEPS + wStep) * BRIGHT_STEPS + bStep] = `rgb(${r},${g},${b})`;
+          }
+        }
+      }
+      return table;
+    })();
+
+    function brightToStep(brightFactor) {
+      return clamp(Math.round(((brightFactor - 0.16) / 1.04) * (BRIGHT_STEPS - 1)), 0, BRIGHT_STEPS - 1);
+    }
+
+    function colorLookupIdx(colorId, warmStep, brightStep) {
+      return (colorId * WARM_STEPS + warmStep) * BRIGHT_STEPS + brightStep;
     }
 
     // =========================================================================
@@ -642,6 +939,21 @@
         this.explored = new Uint8Array(size);
         this.visibility = new Float32Array(size);
         this.visSnapshot = new Float32Array(size);
+        this.visLevel = new Uint8Array(size);
+        this.torchIndex = new Int16Array(size).fill(-1);
+        this.staticWarmth = new Uint8Array(size);
+
+        // Dirty-chunk tracking (Optimization: only re-render 16x16 chunks whose fog/light changed)
+        this.chunkSize = CHUNK_SIZE;
+        this.chunksX = Math.ceil(width / CHUNK_SIZE);
+        this.chunksY = Math.ceil(height / CHUNK_SIZE);
+        this.dirtyChunks = new Uint8Array(this.chunksX * this.chunksY).fill(1);
+        this.prevFogMinX = 0;
+        this.prevFogMaxX = -1;
+        this.prevFogMinY = 0;
+        this.prevFogMaxY = -1;
+        this.activeLightRadius = LIGHT_RADIUS;
+
         this.lastFogX = -999;
         this.lastFogY = -999;
         this.floorVariant = new Uint8Array(size);
@@ -1766,42 +2078,81 @@
             }
           }
         }
+
+        // Precompute typed-array torch index & baked static warmth (0..3) once per map seed
+        this.torchIndex.fill(-1);
+        this.staticWarmth.fill(0);
+        for (let ti = 0; ti < this.torches.length; ti++) {
+          const t = this.torches[ti];
+          this.torchIndex[this.idx(t.x, t.y)] = ti;
+          const tMinX = Math.max(0, Math.floor(t.x - TORCH_RADIUS));
+          const tMaxX = Math.min(this.width - 1, Math.ceil(t.x + TORCH_RADIUS));
+          const tMinY = Math.max(0, Math.floor(t.y - TORCH_RADIUS));
+          const tMaxY = Math.min(this.height - 1, Math.ceil(t.y + TORCH_RADIUS));
+          for (let ty = tMinY; ty <= tMaxY; ty++) {
+            for (let tx = tMinX; tx <= tMaxX; tx++) {
+              const idx = ty * this.width + tx;
+              if (this.tiles[idx] === TILE.VOID) continue;
+              const d = Math.hypot(tx - t.x, ty - t.y);
+              if (d > TORCH_RADIUS) continue;
+              const qWarm = Math.round(clamp((1 - d / TORCH_RADIUS) * 0.92, 0, 1) * 3);
+              if (qWarm > this.staticWarmth[idx]) {
+                this.staticWarmth[idx] = qWarm;
+              }
+            }
+          }
+        }
       }
 
-      updateFogOfWar(px, py, force = false) {
-        if (!force && Math.hypot(px - this.lastFogX, py - this.lastFogY) < 0.04) {
+      markAllChunksDirty() {
+        this.dirtyChunks.fill(1);
+      }
+
+      /**
+       * Updates fog-of-war in O(lightRadius^2) by decaying only the previous active
+       * light box and raycasting/propagating only within the new active box.
+       * Any tile whose quantized visibility level changes flags only its owning 16x16 chunk.
+       */
+      updateFogOfWar(px, py, force = false, lightRadius = LIGHT_RADIUS) {
+        if (!force && Math.hypot(px - this.lastFogX, py - this.lastFogY) < 0.04 && Math.abs(lightRadius - this.activeLightRadius) < 0.1) {
           return;
         }
         this.lastFogX = px;
         this.lastFogY = py;
+        this.activeLightRadius = lightRadius;
 
-        const minX = Math.max(0, Math.floor(px - LIGHT_RADIUS - 1));
-        const maxX = Math.min(this.width - 1, Math.ceil(px + LIGHT_RADIUS + 1));
-        const minY = Math.max(0, Math.floor(py - LIGHT_RADIUS - 1));
-        const maxY = Math.min(this.height - 1, Math.ceil(py + LIGHT_RADIUS + 1));
+        const minX = Math.max(0, Math.floor(px - lightRadius - 1));
+        const maxX = Math.min(this.width - 1, Math.ceil(px + lightRadius + 1));
+        const minY = Math.max(0, Math.floor(py - lightRadius - 1));
+        const maxY = Math.min(this.height - 1, Math.ceil(py + lightRadius + 1));
+        const propMinX = Math.max(0, minX - 2);
+        const propMaxX = Math.min(this.width - 1, maxX + 2);
+        const propMinY = Math.max(0, minY - 2);
+        const propMaxY = Math.min(this.height - 1, maxY + 2);
 
-        // Decay current dynamic visibility inside active window, keep explored memory
-        for (let y = 0; y < this.height; y++) {
-          for (let x = 0; x < this.width; x++) {
-            const i = y * this.width + x;
-            if (this.explored[i]) {
-              this.visibility[i] = 0.22;
-            } else {
-              this.visibility[i] = 0;
+        // 1. Decay ONLY the previously active light bounding box (no full-map loop)
+        if (this.prevFogMaxX >= this.prevFogMinX) {
+          for (let y = this.prevFogMinY; y <= this.prevFogMaxY; y++) {
+            const row = y * this.width;
+            for (let x = this.prevFogMinX; x <= this.prevFogMaxX; x++) {
+              const i = row + x;
+              this.visibility[i] = this.explored[i] ? 0.22 : 0;
             }
           }
         }
 
+        // 2. Raycast LOS inside the active window around player
         for (let y = minY; y <= maxY; y++) {
+          const row = y * this.width;
           for (let x = minX; x <= maxX; x++) {
             const dx = (x + 0.5) - px;
             const dy = (y + 0.5) - py;
             const dist = Math.hypot(dx, dy);
-            if (dist > LIGHT_RADIUS) continue;
+            if (dist > lightRadius) continue;
 
             if (this.hasLineOfSight(px, py, x + 0.5, y + 0.5)) {
-              const falloff = clamp(1 - (dist / LIGHT_RADIUS) ** 1.65, 0.24, 1.0);
-              const i = y * this.width + x;
+              const falloff = clamp(1 - (dist / lightRadius) ** 1.65, 0.24, 1.0);
+              const i = row + x;
               if (!this.explored[i]) {
                 this.explored[i] = 1;
                 if (this.tiles[i] === TILE.FLOOR) {
@@ -1815,22 +2166,30 @@
           }
         }
 
-        // Propagate light across thick wall shells (2 passes) so full #=#=#= wall tops illuminate
-        // without leaking into hidden floor rooms beyond the walls.
+        // 3. Propagate light across thick wall shells ONLY inside propMin..propMax window
         const snapshot = this.visSnapshot;
         for (let pass = 0; pass < 2; pass++) {
-          snapshot.set(this.visibility);
-          for (let y = Math.max(0, minY - 2); y <= Math.min(this.height - 1, maxY + 2); y++) {
-            for (let x = Math.max(0, minX - 2); x <= Math.min(this.width - 1, maxX + 2); x++) {
-              const i = y * this.width + x;
+          for (let y = propMinY; y <= propMaxY; y++) {
+            const row = y * this.width;
+            for (let x = propMinX; x <= propMaxX; x++) {
+              snapshot[row + x] = this.visibility[row + x];
+            }
+          }
+          for (let y = propMinY; y <= propMaxY; y++) {
+            const row = y * this.width;
+            for (let x = propMinX; x <= propMaxX; x++) {
+              const i = row + x;
               if (this.tiles[i] !== TILE.WALL) continue;
               let bestNeighbor = 0;
               for (let dy = -1; dy <= 1; dy++) {
+                const ny = y + dy;
+                if (ny < 0 || ny >= this.height) continue;
+                const nRow = ny * this.width;
                 for (let dx = -1; dx <= 1; dx++) {
                   if (dx === 0 && dy === 0) continue;
-                  const nx = x + dx, ny = y + dy;
-                  if (!this.inBounds(nx, ny)) continue;
-                  const ni = ny * this.width + nx;
+                  const nx = x + dx;
+                  if (nx < 0 || nx >= this.width) continue;
+                  const ni = nRow + nx;
                   if (this.tiles[ni] !== TILE.VOID && snapshot[ni] > bestNeighbor) {
                     bestNeighbor = snapshot[ni];
                   }
@@ -1846,6 +2205,32 @@
             }
           }
         }
+
+        // 4. Mark ONLY chunks whose quantized tile visibility changed
+        const uMinX = this.prevFogMaxX >= this.prevFogMinX ? Math.min(this.prevFogMinX, propMinX) : propMinX;
+        const uMaxX = this.prevFogMaxX >= this.prevFogMinX ? Math.max(this.prevFogMaxX, propMaxX) : propMaxX;
+        const uMinY = this.prevFogMaxY >= this.prevFogMinY ? Math.min(this.prevFogMinY, propMinY) : propMinY;
+        const uMaxY = this.prevFogMaxY >= this.prevFogMinY ? Math.max(this.prevFogMaxY, propMaxY) : propMaxY;
+
+        for (let y = uMinY; y <= uMaxY; y++) {
+          const row = y * this.width;
+          const cy = y >> 4;
+          const chunkRow = cy * this.chunksX;
+          for (let x = uMinX; x <= uMaxX; x++) {
+            const i = row + x;
+            const vis = this.visibility[i];
+            const nextLevel = vis <= 0.01 ? 0 : vis <= 0.23 ? 1 : (2 + Math.round(((vis - 0.24) / 0.76) * 5));
+            if (nextLevel !== this.visLevel[i]) {
+              this.visLevel[i] = nextLevel;
+              this.dirtyChunks[chunkRow + (x >> 4)] = 1;
+            }
+          }
+        }
+
+        this.prevFogMinX = propMinX;
+        this.prevFogMaxX = propMaxX;
+        this.prevFogMinY = propMinY;
+        this.prevFogMaxY = propMaxY;
       }
 
       hasLineOfSight(x0, y0, x1, y1) {
@@ -1967,6 +2352,9 @@
         this.onEscape = null;
         this.onRegen = null;
         this.onStart = null;
+        this.onF3 = null;
+        this.onFullscreen = null;
+        this.onMenuKey = null;
         this.bindEvents();
       }
 
@@ -1981,21 +2369,38 @@
             return;
           }
 
+          if (e.key === 'F3' || e.code === 'F3') {
+            e.preventDefault();
+            if (this.onF3) this.onF3();
+            return;
+          }
+
           if (typing) return;
 
           const state = document.body.dataset.state;
+          if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            if (this.onFullscreen) this.onFullscreen();
+            return;
+          }
+
+          if (state === 'paused') {
+            if (this.onMenuKey && this.onMenuKey(e)) {
+              e.preventDefault();
+              return;
+            }
+          }
+
           if (state === 'title' && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
             if (this.onStart) this.onStart();
             return;
           }
 
-          if (e.key === 'r' || e.key === 'R') {
-            if (state === 'playing' || state === 'paused') {
-              e.preventDefault();
-              if (this.onRegen) this.onRegen();
-              return;
-            }
+          if ((e.key === 'r' || e.key === 'R') && (state === 'playing' || state === 'paused')) {
+            e.preventDefault();
+            if (this.onRegen) this.onRegen();
+            return;
           }
 
           const code = e.code;
@@ -2039,38 +2444,86 @@
     }
 
     // =========================================================================
-    // 6. GLYPH SPRITE CACHE & 2.5D ASCII RENDERER
+    // 6. PRE-BAKED GLYPH SPRITE ATLAS, CHUNK CACHE & VIRTUAL SCREEN RENDERER
     // =========================================================================
+    // Character dictionary mapped to integer IDs (zero string keys during render)
+    const GLYPH_CHARS = " .,:;'~*/\\|#=+%&@[]-+!IO_^>^i";
+    const CHAR_ID_MAP = (() => {
+      const m = Object.create(null);
+      for (let i = 0; i < GLYPH_CHARS.length; i++) {
+        m[GLYPH_CHARS[i]] = i;
+      }
+      return m;
+    })();
+    const CHAR_LOOKUP = Array.from(GLYPH_CHARS);
+
+    const CID_DOT = CHAR_ID_MAP['.'];
+    const CID_COMMA = CHAR_ID_MAP[','];
+    const CID_APOS = CHAR_ID_MAP["'"];
+    const CID_COLON = CHAR_ID_MAP[':'];
+    const CID_TILDE = CHAR_ID_MAP['~'];
+    const CID_STAR = CHAR_ID_MAP['*'];
+    const CID_SLASH = CHAR_ID_MAP['/'];
+    const CID_BSLASH = CHAR_ID_MAP['\\'];
+    const CID_PIPE = CHAR_ID_MAP['|'];
+    const CID_HASH = CHAR_ID_MAP['#'];
+    const CID_EQ = CHAR_ID_MAP['='];
+    const CID_PLUS = CHAR_ID_MAP['+'];
+    const CID_PCT = CHAR_ID_MAP['%'];
+    const CID_AMP = CHAR_ID_MAP['&'];
+    const CID_AT = CHAR_ID_MAP['@'];
+    const CID_LBRACK = CHAR_ID_MAP['['];
+    const CID_RBRACK = CHAR_ID_MAP[']'];
+    const CID_DASH = CHAR_ID_MAP['-'];
+    const CID_BANG = CHAR_ID_MAP['!'];
+    const CID_I = CHAR_ID_MAP['I'];
+    const CID_O = CHAR_ID_MAP['O'];
+    const CID_UNDER = CHAR_ID_MAP['_'];
+    const CID_CARET = CHAR_ID_MAP['^'];
+    const CID_GT = CHAR_ID_MAP['>'];
+    const CID_i = CHAR_ID_MAP['i'];
+    const CID_SEMI = CHAR_ID_MAP[';'];
+
+    // Quantized chunk visibility steps (0..7) -> brightness factor table
+    const VIS_BRIGHT_STEP = [
+      brightToStep(0.18),
+      brightToStep(0.22),
+      brightToStep(0.32),
+      brightToStep(0.45),
+      brightToStep(0.58),
+      brightToStep(0.72),
+      brightToStep(0.86),
+      brightToStep(1.00),
+    ];
+
+    /**
+     * Offscreen glyph sprite atlas.
+     * Optimization: ctx.shadowBlur is ONLY executed once per sprite creation, never per frame.
+     * Supports three pre-baked glow tiers: 0=off, 1=low, 2=high, indexed by packed integer key.
+     */
     class GlyphCache {
       constructor(cellW, cellH) {
         this.cellW = cellW;
         this.cellH = cellH;
         this.pad = 4;
-        this.dpr = 1;
         this.sprites = new Map();
       }
 
-      setDpr(dpr) {
-        if (this.dpr !== dpr) {
-          this.dpr = dpr;
-          this.sprites.clear();
-        }
-      }
-
-      getSprite(char, color, alpha = 1, glow = 0, opaque = false) {
-        const qAlpha = Math.round(alpha * 20) / 20;
-        const key = `${char}|${color}|${qAlpha}|${glow}|${opaque ? 1 : 0}`;
-        let sprite = this.sprites.get(key);
+      getSprite(charId, colorIdx, glowTier, opaque, glowRadius = 0) {
+        const effTier = glowRadius > 0 ? glowTier : 0;
+        const intKey = ((effTier & 3) << 21) | ((opaque & 1) << 20) | ((charId & 31) << 15) | (colorIdx & 16383);
+        let sprite = this.sprites.get(intKey);
         if (sprite) return sprite;
 
         const c = document.createElement('canvas');
         const sw = this.cellW + this.pad * 2;
         const sh = this.cellH + this.pad * 2;
-        c.width = Math.ceil(sw * this.dpr);
-        c.height = Math.ceil(sh * this.dpr);
+        c.width = sw;
+        c.height = sh;
 
         const gctx = c.getContext('2d');
-        gctx.scale(this.dpr, this.dpr);
+        const ch = CHAR_LOOKUP[charId] || '.';
+        const color = COLOR_STRINGS[colorIdx] || '#ffffff';
 
         if (opaque) {
           gctx.fillStyle = PALETTE.bg;
@@ -2080,55 +2533,109 @@
         gctx.font = `700 ${this.cellH - 2}px ${FONT_STACK}`;
         gctx.textAlign = 'center';
         gctx.textBaseline = 'middle';
-        gctx.globalAlpha = qAlpha;
 
-        if (glow > 0) {
-          // Pre-bake subtle chromatic fringe + neon shadow bloom once per cached sprite
+        if (effTier === 2) {
+          // High glow tier: bake subtle chromatic fringe + full neon bloom once
           gctx.save();
-          gctx.globalAlpha = qAlpha * 0.28;
+          gctx.globalAlpha = 0.28;
           gctx.fillStyle = '#ff4b3e';
-          gctx.fillText(char, this.pad + this.cellW * 0.5 + 0.9, this.pad + this.cellH * 0.54);
+          gctx.fillText(ch, this.pad + this.cellW * 0.5 + 0.9, this.pad + this.cellH * 0.54);
           gctx.fillStyle = '#38d9ff';
-          gctx.fillText(char, this.pad + this.cellW * 0.5 - 0.9, this.pad + this.cellH * 0.54);
+          gctx.fillText(ch, this.pad + this.cellW * 0.5 - 0.9, this.pad + this.cellH * 0.54);
           gctx.restore();
-
           gctx.shadowColor = color;
-          gctx.shadowBlur = glow;
+          gctx.shadowBlur = glowRadius;
+        } else if (effTier === 1) {
+          // Low glow tier: clean soft bloom without fringe
+          gctx.shadowColor = color;
+          gctx.shadowBlur = Math.max(2, Math.round(glowRadius * 0.45));
         }
 
         gctx.fillStyle = color;
-        gctx.fillText(char, this.pad + this.cellW * 0.5, this.pad + this.cellH * 0.54);
+        gctx.fillText(ch, this.pad + this.cellW * 0.5, this.pad + this.cellH * 0.54);
 
-        this.sprites.set(key, c);
+        this.sprites.set(intKey, c);
         return c;
       }
     }
 
+    /**
+     * Virtual-resolution 2.5D ASCII renderer with:
+     * 1. Pre-rendered 16x16 static chunk canvases (only rebuilt when fog changes).
+     * 2. Pre-rendered repeating purple void background tile.
+     * 3. Separate cheap dynamic pass for torch flicker, player '@', and local wall occlusion.
+     * 4. Pre-baked scanline + vignette CRT overlay canvas, plus cheap toggleable aberration.
+     * 5. Nearest-neighbor crisp upscaling from virtualCanvas -> visible window canvas.
+     */
     class AsciiRenderer {
-      constructor(canvas) {
+      constructor(canvas, settings) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d', { alpha: false });
+        this.virtualCanvas = document.createElement('canvas');
+        this.vctx = this.virtualCanvas.getContext('2d', { alpha: false });
+        this.crtCanvas = document.createElement('canvas');
         this.glyphCache = new GlyphCache(CELL_W, CELL_H);
 
-        this.viewW = 1280;
-        this.viewH = 720;
-        this.dpr = 1;
-        this.crtEnabled = true;
+        this.settings = settings;
+        this.viewport = computeVirtualViewport(settings.resolutionPreset, settings.aspectRatio, 1280, 720, 1, settings.integerScaling);
+        this.viewW = this.viewport.virtualW;
+        this.viewH = this.viewport.virtualH;
         this.reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        // Chunk cache pool sized for map dimensions (reused across seeds)
+        this.chunkCanvases = [];
+        this.chunkCtxs = [];
+        this.chunkHasContent = new Uint8Array(Math.ceil(MAP_W / CHUNK_SIZE) * Math.ceil(MAP_H / CHUNK_SIZE));
+
+        // Telemetry stats read by F3 HUD
+        this.lastChunksDrawn = 0;
+        this.lastFrameMs = 0;
+
+        this.bakeVoidPattern();
+        this.bakeTorchGlowSprite();
         this.resize();
       }
 
+      applySettings(settings, map) {
+        const glowChanged = this.settings.glowMode !== settings.glowMode;
+        this.settings = settings;
+        this.resize();
+        if (glowChanged && map) {
+          map.markAllChunksDirty();
+        }
+      }
+
       resize() {
-        this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-        this.viewW = window.innerWidth;
-        this.viewH = window.innerHeight;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const vp = computeVirtualViewport(
+          this.settings.resolutionPreset,
+          this.settings.aspectRatio,
+          window.innerWidth,
+          window.innerHeight,
+          dpr,
+          this.settings.integerScaling
+        );
+        this.viewport = vp;
 
-        this.canvas.width = Math.max(1, Math.floor(this.viewW * this.dpr));
-        this.canvas.height = Math.max(1, Math.floor(this.viewH * this.dpr));
-        this.glyphCache.setDpr(this.dpr);
+        if (this.canvas.width !== vp.canvasW || this.canvas.height !== vp.canvasH) {
+          this.canvas.width = vp.canvasW;
+          this.canvas.height = vp.canvasH;
+        }
 
-        // Pre-bake repeating purple void noise tile for single-draw background
-        this.bakeVoidPattern();
+        const virtualChanged = this.virtualCanvas.width !== vp.virtualW || this.virtualCanvas.height !== vp.virtualH;
+        this.viewW = vp.virtualW;
+        this.viewH = vp.virtualH;
+        if (virtualChanged) {
+          this.virtualCanvas.width = vp.virtualW;
+          this.virtualCanvas.height = vp.virtualH;
+          this.bakeCrtOverlay();
+        }
+      }
+
+      getGlowTier() {
+        if (this.settings.glowMode === 'off') return 0;
+        if (this.settings.glowMode === 'low') return 1;
+        return 2;
       }
 
       bakeVoidPattern() {
@@ -2137,373 +2644,553 @@
         const c = document.createElement('canvas');
         c.width = cols * CELL_W;
         c.height = rows * CELL_H;
-        const vctx = c.getContext('2d');
-        vctx.font = `700 ${CELL_H - 2}px ${FONT_STACK}`;
-        vctx.textAlign = 'center';
-        vctx.textBaseline = 'middle';
-        vctx.fillStyle = PALETTE.voidPurple;
+        const pctx = c.getContext('2d');
+        pctx.font = `700 ${CELL_H - 2}px ${FONT_STACK}`;
+        pctx.textAlign = 'center';
+        pctx.textBaseline = 'middle';
+        pctx.fillStyle = PALETTE.voidPurple;
 
         for (let ty = 0; ty < rows; ty++) {
           for (let tx = 0; tx < cols; tx++) {
             const n = hash2D(tx, ty, 404);
             if (n < 0.16) continue;
             const ch = VOID_NOISE_STR[(tx + ty * 3) % cols];
-            vctx.globalAlpha = 0.055 + n * 0.075;
-            vctx.fillText(ch, tx * CELL_W + CELL_W * 0.5, ty * CELL_H + CELL_H * 0.54);
+            pctx.globalAlpha = 0.055 + n * 0.075;
+            pctx.fillText(ch, tx * CELL_W + CELL_W * 0.5, ty * CELL_H + CELL_H * 0.54);
           }
         }
-        this.voidPattern = this.ctx.createPattern(c, 'repeat');
+        this.voidPattern = this.vctx.createPattern(c, 'repeat');
       }
 
-      drawCell(char, color, alpha, screenX, screenY, glow = 0, opaque = false) {
-        if (screenX + CELL_W < 0 || screenY + CELL_H < 0 || screenX > this.viewW || screenY > this.viewH) return;
+      bakeTorchGlowSprite() {
+        const size = Math.ceil(TORCH_RADIUS * 2 * CELL_H);
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const tctx = c.getContext('2d');
+        const half = size * 0.5;
+        const grad = tctx.createRadialGradient(half, half, 2, half, half, half);
+        grad.addColorStop(0, 'rgba(255, 165, 64, 0.95)');
+        grad.addColorStop(0.45, 'rgba(255, 130, 36, 0.35)');
+        grad.addColorStop(1, 'rgba(255, 110, 20, 0)');
+        tctx.fillStyle = grad;
+        tctx.fillRect(0, 0, size, size);
+        this.torchGlowSprite = c;
+      }
+
+      bakeCrtOverlay() {
+        const w = this.viewW;
+        const h = this.viewH;
+        this.crtCanvas.width = w;
+        this.crtCanvas.height = h;
+        const cctx = this.crtCanvas.getContext('2d');
+        cctx.clearRect(0, 0, w, h);
+
+        // Pre-baked crisp horizontal scanlines
+        cctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+        for (let y = 2; y < h; y += 3) {
+          cctx.fillRect(0, y, w, 1);
+        }
+
+        // Pre-baked soft edge vignette
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const rInner = Math.min(w, h) * 0.42;
+        const rOuter = Math.hypot(cx, cy);
+        const vig = cctx.createRadialGradient(cx, cy, rInner, cx, cy, rOuter);
+        vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vig.addColorStop(0.65, 'rgba(0, 0, 0, 0.16)');
+        vig.addColorStop(1, 'rgba(0, 0, 0, 0.58)');
+        cctx.fillStyle = vig;
+        cctx.fillRect(0, 0, w, h);
+      }
+
+      ensureChunkBuffers(map) {
+        const total = map.chunksX * map.chunksY;
         const pad = this.glyphCache.pad;
-        const sprite = this.glyphCache.getSprite(char, color, alpha, glow, opaque);
-        this.ctx.drawImage(
-          sprite,
-          Math.round(screenX - pad),
-          Math.round(screenY - pad),
-          CELL_W + pad * 2,
-          CELL_H + pad * 2
+        const cw = CHUNK_SIZE * CELL_W + pad * 2;
+        const ch = (CHUNK_SIZE + WALL_HEIGHTS.MAX) * CELL_H + pad * 2;
+
+        if (this.chunkHasContent.length !== total) {
+          this.chunkHasContent = new Uint8Array(total);
+        }
+        while (this.chunkCanvases.length < total) {
+          const c = document.createElement('canvas');
+          c.width = cw;
+          c.height = ch;
+          this.chunkCanvases.push(c);
+          this.chunkCtxs.push(c.getContext('2d'));
+        }
+      }
+
+      drawSpriteTo(targetCtx, charId, colorIdx, glowTier, opaque, glowRadius, x, y) {
+        const pad = this.glyphCache.pad;
+        const sprite = this.glyphCache.getSprite(charId, colorIdx, glowTier, opaque, glowRadius);
+        targetCtx.drawImage(sprite, Math.round(x - pad), Math.round(y - pad));
+      }
+
+      /**
+       * Renders static floor, centerpiece, and cold stone walls for chunk (cx, cy)
+       * into its offscreen canvas. Called ONLY when fog/light changes inside this chunk.
+       */
+      rebuildChunk(map, cx, cy, glowTier) {
+        const cIdx = cy * map.chunksX + cx;
+        const cctx = this.chunkCtxs[cIdx];
+        const canvas = this.chunkCanvases[cIdx];
+        cctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const x0 = cx * CHUNK_SIZE;
+        const y0 = cy * CHUNK_SIZE;
+        const x1 = Math.min(map.width - 1, x0 + CHUNK_SIZE - 1);
+        const y1 = Math.min(map.height - 1, y0 + CHUNK_SIZE - 1);
+        const pad = this.glyphCache.pad;
+        const baseX = pad - x0 * CELL_W;
+        const baseY = pad - (y0 - WALL_HEIGHTS.MAX) * CELL_H;
+        const hasCenterpiece = map.centerpiece !== null;
+        const cp = map.centerpiece;
+
+        let anyVisible = false;
+
+        for (let gy = y0; gy <= y1; gy++) {
+          const rowOffset = gy * map.width;
+
+          // 1. Floor tiles rooted at row gy
+          for (let gx = x0; gx <= x1; gx++) {
+            const idx = rowOffset + gx;
+            if (map.tiles[idx] !== TILE.FLOOR) continue;
+            const visLvl = map.visLevel[idx];
+            if (visLvl === 0) continue;
+            anyVisible = true;
+
+            const warmStep = map.staticWarmth[idx];
+            const northWall = (gy > 0 && map.tiles[(gy - 1) * map.width + gx] === TILE.WALL) ? 0.72 : 1.0;
+            const visFactor = visLvl === 1 ? 0.22 : (0.24 + ((visLvl - 2) / 5) * 0.76);
+            const bStep = brightToStep(visFactor * northWall);
+
+            const v = map.floorVariant[idx];
+            let charId = CID_DOT;
+            let colorId = COLOR_ID.FLOOR_STONE;
+            if (v >= 96) {
+              charId = CID_TILDE;
+              colorId = COLOR_ID.FLOOR_PUDDLE;
+            } else if (v >= 91) {
+              charId = (v & 1) === 0 ? CID_SLASH : CID_BSLASH;
+              colorId = COLOR_ID.FLOOR_SLATE;
+            } else if (v >= 86) {
+              charId = CID_STAR;
+              colorId = COLOR_ID.FLOOR_SLATE;
+            } else if (v >= 78) {
+              charId = CID_COLON;
+              colorId = COLOR_ID.FLOOR_PURPLE;
+            } else if (v >= 66) {
+              charId = CID_APOS;
+              colorId = COLOR_ID.FLOOR_SLATE;
+            } else if (v >= 52) {
+              charId = CID_COMMA;
+              colorId = COLOR_ID.FLOOR_STONE;
+            } else if (v >= 30) {
+              colorId = COLOR_ID.FLOOR_PURPLE;
+            }
+
+            this.drawSpriteTo(
+              cctx,
+              charId,
+              colorLookupIdx(colorId, warmStep, bStep),
+              glowTier,
+              0,
+              0,
+              baseX + gx * CELL_W,
+              baseY + gy * CELL_H
+            );
+          }
+
+          // 2. Centerpiece (opaque so floor dots never bleed through)
+          if (hasCenterpiece && gy === cp.y && cp.x >= x0 && cp.x <= x1) {
+            const cIdxTile = rowOffset + cp.x;
+            const cVisLvl = map.visLevel[cIdxTile];
+            if (cVisLvl > 0) {
+              anyVisible = true;
+              const visFactor = Math.max(0.45, cVisLvl === 1 ? 0.22 : (0.24 + ((cVisLvl - 2) / 5) * 0.76));
+              const bStep = brightToStep(visFactor);
+              const colorId = cp.type === 'stairs' ? COLOR_ID.CENTER_STAIRS : COLOR_ID.CENTER_ALTAR;
+              const charId = cp.type === 'stairs' ? CID_GT : CID_PLUS;
+              this.drawSpriteTo(
+                cctx,
+                charId,
+                colorLookupIdx(colorId, 0, bStep),
+                glowTier,
+                1,
+                9,
+                baseX + cp.x * CELL_W,
+                baseY + cp.y * CELL_H
+              );
+            }
+          }
+
+          // 3. Static stone walls rooted at row gy
+          for (let gx = x0; gx <= x1; gx++) {
+            const idx = rowOffset + gx;
+            if (map.tiles[idx] !== TILE.WALL) continue;
+            const visLvl = map.visLevel[idx];
+            if (visLvl === 0) continue;
+            anyVisible = true;
+
+            this.drawWallTile(cctx, map, gx, gy, idx, visLvl, glowTier, baseX, baseY, true);
+          }
+        }
+
+        this.chunkHasContent[cIdx] = anyVisible ? 1 : 0;
+      }
+
+      /**
+       * Draws a single stone wall tile (south face + elevated top rim).
+       * Used both when baking static chunks (opaque=true) and for the tiny
+       * near-player translucent occlusion pass (opaque=false).
+       */
+      drawWallTile(targetCtx, map, gx, gy, idx, visLvl, glowTier, originX, originY, opaque) {
+        const h = map.heights[idx];
+        const style = map.wallStyles[idx];
+        const warmStep = map.staticWarmth[idx];
+        const visFactor = visLvl === 1 ? 0.22 : (0.24 + ((visLvl - 2) / 5) * 0.76);
+        const sx = originX + gx * CELL_W;
+
+        const hN = map.getHeight(gx, gy - 1);
+        const hS = map.getHeight(gx, gy + 1);
+        const hW = map.getHeight(gx - 1, gy);
+        const hE = map.getHeight(gx + 1, gy);
+
+        // South-facing vertical stone face
+        if (h > hS) {
+          const isSideCorner = hW < h || hE < h;
+          const styleBright = style === WALL_STYLE.CRACKED ? 0.84 : style === WALL_STYLE.ORNATE ? 1.15 : 1.0;
+
+          for (let step = 1; step <= h; step++) {
+            const faceGy = gy - h + step;
+            const t = h === 1 ? 0.25 : (step - 1) / (h - 1);
+            let faceColorId = style === WALL_STYLE.ROUGH
+              ? (COLOR_ID.FACE_ROUGH_0 + Math.round(t * 2))
+              : (COLOR_ID.FACE_STONE_0 + Math.round(t * 4));
+            let faceWarm = warmStep;
+            let faceBStep = brightToStep(visFactor * styleBright);
+            let faceCharId = CID_PIPE;
+            const fh = hash2D(gx, step + gy * 13, map.seed);
+
+            if (style === WALL_STYLE.PILLAR) {
+              if (step === h) {
+                faceCharId = CID_EQ;
+                faceColorId = COLOR_ID.FACE_STONE_2;
+                faceBStep = brightToStep(visFactor * 1.18);
+              } else if (step === 1) {
+                faceCharId = CID_I;
+                faceColorId = COLOR_ID.FACE_STONE_0;
+                faceBStep = brightToStep(visFactor * 1.05);
+              } else {
+                faceCharId = CID_COLON;
+                faceColorId = COLOR_ID.FACE_STONE_0;
+                faceBStep = brightToStep(visFactor * 0.92);
+              }
+            } else if (style === WALL_STYLE.ORNATE) {
+              const mod = ((gx % 3) + 3) % 3;
+              if (step === 1) faceCharId = mod === 0 ? CID_LBRACK : mod === 1 ? CID_EQ : CID_RBRACK;
+              else if (step === 2) faceCharId = mod === 1 ? CID_DASH : CID_PLUS;
+              else faceCharId = CID_PIPE;
+            } else if (style === WALL_STYLE.MOSSY && t >= 0.5 && fh < 0.45) {
+              faceCharId = fh < 0.16 ? CID_COMMA : fh < 0.32 ? CID_PCT : CID_APOS;
+              faceColorId = COLOR_ID.MOSS_GREEN;
+              faceWarm = Math.min(1, warmStep);
+              faceBStep = brightToStep(visFactor * 1.15);
+            } else if (style === WALL_STYLE.CRACKED && fh < 0.38) {
+              faceCharId = fh < 0.13 ? CID_SLASH : fh < 0.26 ? CID_BSLASH : CID_SEMI;
+            } else if (style === WALL_STYLE.ROUGH) {
+              faceCharId = fh < 0.25 ? CID_PCT : fh < 0.5 ? CID_AMP : fh < 0.75 ? CID_COLON : CID_SEMI;
+            } else if (!isSideCorner) {
+              if (t > 0.74) faceCharId = fh < 0.5 ? CID_SEMI : CID_COLON;
+              else if (fh < 0.22) faceCharId = CID_BANG;
+              else if (fh < 0.44) faceCharId = CID_I;
+              else if (fh < 0.7) faceCharId = CID_COLON;
+            }
+
+            this.drawSpriteTo(
+              targetCtx,
+              faceCharId,
+              colorLookupIdx(faceColorId, faceWarm, faceBStep),
+              glowTier,
+              opaque ? 1 : 0,
+              0,
+              sx,
+              originY + faceGy * CELL_H
+            );
+          }
+        }
+
+        // Elevated stone wall TOP rim
+        const topGy = gy - h;
+        const edgeN = hN < h;
+        const edgeS = hS < h;
+        const edgeW = hW < h;
+        const edgeE = hE < h;
+
+        const hNW = map.getHeight(gx - 1, gy - 1);
+        const hNE = map.getHeight(gx + 1, gy - 1);
+        const hSW = map.getHeight(gx - 1, gy + 1);
+        const hSE = map.getHeight(gx + 1, gy + 1);
+        const innerCorner = (!edgeN && !edgeS && !edgeW && !edgeE) &&
+          (hNW < h || hNE < h || hSW < h || hSE < h);
+
+        let topCharId = CID_HASH;
+        let topColorId = COLOR_ID.WALL_TOP_BRIGHT;
+        let topWarm = warmStep;
+        let topBStep = brightToStep(visFactor);
+        let topGlow = 0;
+
+        const rimColorId = style === WALL_STYLE.ORNATE ? COLOR_ID.WALL_RIM_ORNATE : COLOR_ID.WALL_RIM;
+
+        if (style === WALL_STYLE.PILLAR) {
+          topCharId = CID_O;
+          topColorId = COLOR_ID.WALL_RIM_ORNATE;
+          topGlow = visFactor > 0.35 ? 3 : 0;
+        } else if ((edgeN || edgeS) && (edgeW || edgeE) || innerCorner) {
+          topCharId = CID_PLUS;
+          topColorId = rimColorId;
+          topGlow = visFactor > 0.4 ? 3 : 0;
+        } else if (edgeS || edgeN) {
+          topCharId = CID_EQ;
+          topColorId = rimColorId;
+          topGlow = visFactor > 0.4 ? 3 : 0;
+        } else if (edgeW || edgeE) {
+          topCharId = CID_PIPE;
+          topColorId = rimColorId;
+          topGlow = visFactor > 0.4 ? 3 : 0;
+        } else {
+          const th = hash2D(gx, gy, map.seed + 31);
+          if (style === WALL_STYLE.ROUGH) {
+            topCharId = th < 0.25 ? CID_PCT : th < 0.5 ? CID_AMP : th < 0.75 ? CID_AT : CID_TILDE;
+            topColorId = th > 0.5 ? COLOR_ID.ROUGH_TOP_BRIGHT : COLOR_ID.ROUGH_TOP_DIM;
+          } else if (style === WALL_STYLE.MOSSY && th < 0.28) {
+            topCharId = th < 0.1 ? CID_COMMA : th < 0.2 ? CID_PCT : CID_APOS;
+            topColorId = COLOR_ID.MOSS_BRIGHT;
+            topWarm = Math.min(1, warmStep);
+          } else if (style === WALL_STYLE.CRACKED && th > 0.82) {
+            topCharId = th > 0.91 ? CID_SLASH : CID_BSLASH;
+            topColorId = COLOR_ID.WALL_TOP_DIM;
+            topBStep = brightToStep(visFactor * 0.85);
+          } else if (((gx + gy) & 1) === 0) {
+            topCharId = th > 0.92 ? CID_PCT : th > 0.86 ? CID_AMP : CID_HASH;
+            topColorId = COLOR_ID.WALL_TOP_BRIGHT;
+          } else {
+            topCharId = th > 0.94 ? CID_AT : CID_EQ;
+            topColorId = COLOR_ID.WALL_TOP_DIM;
+          }
+        }
+
+        this.drawSpriteTo(
+          targetCtx,
+          topCharId,
+          colorLookupIdx(topColorId, topWarm, topBStep),
+          glowTier,
+          opaque ? 1 : 0,
+          topGlow,
+          sx,
+          originY + topGy * CELL_H
         );
       }
 
-      quantizeBrightness(vis) {
-        if (vis <= 0.01) return 0;
-        return Math.max(0.22, Math.round(vis * 6) / 6);
-      }
-
-      getTorchWarmth(gx, gy, visibleTorches, time) {
-        let best = 0;
-        for (let i = 0; i < visibleTorches.length; i++) {
-          const t = visibleTorches[i];
-          const d = Math.hypot(gx - t.x, gy - t.y);
-          if (d > TORCH_RADIUS) continue;
-          const flicker = this.reducedMotion ? 0.92 : (0.86 + 0.14 * Math.sin(time * 7.5 + t.phase));
-          const contrib = (1 - d / TORCH_RADIUS) * flicker;
-          if (contrib > best) best = contrib;
-        }
-        // Quantize to 4 discrete warmth steps so GlyphCache sprite count stays bounded
-        return Math.round(clamp(best, 0, 1) * 3) / 3;
-      }
-
       render(map, player, camX, camY, time) {
-        const ctx = this.ctx;
-        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        const tStart = performance.now();
+        const vctx = this.vctx;
+        const glowTier = this.getGlowTier();
+        this.ensureChunkBuffers(map);
 
-        // Pure black clear
-        ctx.fillStyle = PALETTE.bg;
-        ctx.fillRect(0, 0, this.viewW, this.viewH);
+        vctx.fillStyle = PALETTE.bg;
+        vctx.fillRect(0, 0, this.viewW, this.viewH);
 
-        const offsetX = this.viewW * 0.5 - camX * CELL_W;
-        const offsetY = this.viewH * 0.5 - camY * CELL_H;
+        const offsetX = Math.round(this.viewW * 0.5 - camX * CELL_W);
+        const offsetY = Math.round(this.viewH * 0.5 - camY * CELL_H);
 
         const minGx = Math.floor(-offsetX / CELL_W) - 1;
         const maxGx = Math.ceil((this.viewW - offsetX) / CELL_W) + 1;
         const minGy = Math.floor(-offsetY / CELL_H) - 1;
         const maxGy = Math.ceil((this.viewH - offsetY) / CELL_H) + WALL_HEIGHTS.MAX + 1;
 
-        // Collect visible torches inside viewport for warm radius tinting
-        const visibleTorches = [];
-        for (let i = 0; i < map.torches.length; i++) {
-          const t = map.torches[i];
-          if (t.x + TORCH_RADIUS < minGx || t.x - TORCH_RADIUS > maxGx || t.y + TORCH_RADIUS < minGy || t.y - TORCH_RADIUS > maxGy) continue;
-          if (map.visibility[map.idx(t.x, t.y)] > 0.15) {
-            visibleTorches.push(t);
-          }
-        }
-
-        // 1. Background dim purple scrolling text noise outside playable dungeon
+        // 1. Pre-baked scrolling purple void noise tile
         const scrollPx = this.reducedMotion ? 0 : Math.floor(time * 18);
         if (this.voidPattern) {
-          ctx.save();
-          ctx.translate(offsetX - scrollPx, offsetY);
-          ctx.fillStyle = this.voidPattern;
-          ctx.fillRect(-offsetX + scrollPx, -offsetY, this.viewW, this.viewH);
-          ctx.restore();
+          vctx.save();
+          vctx.translate(offsetX - scrollPx, offsetY);
+          vctx.fillStyle = this.voidPattern;
+          vctx.fillRect(-offsetX + scrollPx, -offsetY, this.viewW, this.viewH);
+          vctx.restore();
         }
 
-        // Mask non-void dungeon tiles to pure black using collapsed horizontal spans
-        ctx.fillStyle = PALETTE.bg;
-        ctx.beginPath();
+        // 2. Mask non-void dungeon spans to pure black (viewport-culled only)
+        vctx.fillStyle = PALETTE.bg;
+        vctx.beginPath();
         const spanMinX = Math.max(0, minGx);
         const spanMaxX = Math.min(map.width - 1, maxGx);
-        for (let gy = Math.max(0, minGy); gy <= Math.min(map.height - 1, maxGy - WALL_HEIGHTS.MAX); gy++) {
-          const sy = Math.round(offsetY + gy * CELL_H);
+        const spanMinY = Math.max(0, minGy);
+        const spanMaxY = Math.min(map.height - 1, maxGy - WALL_HEIGHTS.MAX);
+        for (let gy = spanMinY; gy <= spanMaxY; gy++) {
+          const sy = offsetY + gy * CELL_H;
+          const row = gy * map.width;
           let runStart = -1;
           for (let gx = spanMinX; gx <= spanMaxX; gx++) {
-            const isVoid = map.tiles[gy * map.width + gx] === TILE.VOID;
+            const isVoid = map.tiles[row + gx] === TILE.VOID;
             if (!isVoid && runStart === -1) {
               runStart = gx;
             } else if (isVoid && runStart !== -1) {
-              ctx.rect(Math.round(offsetX + runStart * CELL_W), sy, (gx - runStart) * CELL_W, CELL_H);
+              vctx.rect(offsetX + runStart * CELL_W, sy, (gx - runStart) * CELL_W, CELL_H);
               runStart = -1;
             }
           }
           if (runStart !== -1) {
-            ctx.rect(Math.round(offsetX + runStart * CELL_W), sy, (spanMaxX + 1 - runStart) * CELL_W, CELL_H);
+            vctx.rect(offsetX + runStart * CELL_W, sy, (spanMaxX + 1 - runStart) * CELL_W, CELL_H);
           }
         }
-        ctx.fill();
+        vctx.fill();
 
+        // 3. Blit visible 16x16 static dungeon chunks in top-to-bottom order
+        const minCx = Math.max(0, Math.floor(minGx / CHUNK_SIZE));
+        const maxCx = Math.min(map.chunksX - 1, Math.floor(maxGx / CHUNK_SIZE));
+        const minCy = Math.max(0, Math.floor(minGy / CHUNK_SIZE));
+        const maxCy = Math.min(map.chunksY - 1, Math.floor((maxGy + WALL_HEIGHTS.MAX) / CHUNK_SIZE));
+        const pad = this.glyphCache.pad;
+        let chunksDrawn = 0;
+
+        for (let cy = minCy; cy <= maxCy; cy++) {
+          const chunkRootY = cy * CHUNK_SIZE;
+          const dstY = offsetY + (chunkRootY - WALL_HEIGHTS.MAX) * CELL_H - pad;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const cIdx = cy * map.chunksX + cx;
+            if (map.dirtyChunks[cIdx]) {
+              this.rebuildChunk(map, cx, cy, glowTier);
+              map.dirtyChunks[cIdx] = 0;
+            }
+            if (this.chunkHasContent[cIdx]) {
+              const dstX = offsetX + cx * CHUNK_SIZE * CELL_W - pad;
+              vctx.drawImage(this.chunkCanvases[cIdx], dstX, dstY);
+              chunksDrawn++;
+            }
+          }
+        }
+
+        // 4. Separate cheap animated layer: visible wall torch flames + warm flicker bloom
+        const fullBright = brightToStep(1.0);
+        for (let i = 0; i < map.torches.length; i++) {
+          const t = map.torches[i];
+          if (t.x < minGx - 4 || t.x > maxGx + 4 || t.y < minGy - 4 || t.y > maxGy + 4) continue;
+          const idx = t.y * map.width + t.x;
+          if (map.visLevel[idx] === 0) continue;
+
+          const h = map.heights[idx];
+          const torchGy = t.y - Math.max(1, Math.floor(h * 0.55));
+          const tp = this.reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(time * 9.0 + t.phase));
+          const tCharId = tp > 0.65 ? CID_CARET : tp > 0.3 ? CID_STAR : CID_i;
+          const torchColorIdx = colorLookupIdx(COLOR_ID.TORCH_0 + Math.round(tp * 3), 0, fullBright);
+          const sx = offsetX + t.x * CELL_W;
+          const sy = offsetY + torchGy * CELL_H;
+          this.drawSpriteTo(vctx, tCharId, torchColorIdx, glowTier, 1, 8, sx, sy);
+
+          if (this.torchGlowSprite && map.visLevel[idx] > 1) {
+            const halfGlow = this.torchGlowSprite.width * 0.5;
+            vctx.save();
+            vctx.globalCompositeOperation = 'lighter';
+            vctx.globalAlpha = 0.08 + 0.07 * tp;
+            vctx.drawImage(this.torchGlowSprite, sx + CELL_W * 0.5 - halfGlow, sy + CELL_H * 0.5 - halfGlow);
+            vctx.restore();
+          }
+        }
+
+        // 5. Player '@' with shadow '_' and pulsing neon green glow
+        this.drawPlayer(vctx, player, offsetX, offsetY, time, glowTier);
+
+        // 6. Local 2.5D wall occlusion fade: ONLY checks the tiny ~5x4 neighborhood south of player
         const playerRow = Math.floor(player.y);
+        const oMinX = Math.max(0, Math.floor(player.x) - 2);
+        const oMaxX = Math.min(map.width - 1, Math.floor(player.x) + 2);
+        const oMinY = Math.max(0, playerRow);
+        const oMaxY = Math.min(map.height - 1, playerRow + WALL_HEIGHTS.MAX);
 
-        // 2. Row-by-row 2.5D sorted pass (Floor -> Row Entities -> Walls with faces + tops)
-        for (let gy = minGy; gy <= maxGy; gy++) {
-          // 2a. Cool stone floor glyphs (cracks, rubble, puddles)
-          if (gy >= 0 && gy < map.height) {
-            for (let gx = Math.max(0, minGx); gx <= Math.min(map.width - 1, maxGx); gx++) {
-              const idx = gy * map.width + gx;
-              if (map.tiles[idx] !== TILE.FLOOR) continue;
-              const vis = map.visibility[idx];
-              if (vis <= 0.01) continue;
-
-              const qVis = this.quantizeBrightness(vis);
-              const warmth = this.getTorchWarmth(gx, gy, visibleTorches, time);
-              const v = map.floorVariant[idx];
-              let ch = '.';
-              let baseCol = PALETTE.floorStone;
-
-              if (v >= 96) {
-                ch = '~';
-                baseCol = PALETTE.floorPuddle; // Puddle
-              } else if (v >= 91) {
-                ch = v % 2 === 0 ? '/' : '\\';
-                baseCol = PALETTE.floorSlate; // Floor crack
-              } else if (v >= 86) {
-                ch = '*';
-                baseCol = PALETTE.floorSlate; // Rubble
-              } else if (v >= 78) {
-                ch = ':';
-                baseCol = PALETTE.floorPurple;
-              } else if (v >= 66) {
-                ch = "'";
-                baseCol = PALETTE.floorSlate;
-              } else if (v >= 52) {
-                ch = ',';
-                baseCol = PALETTE.floorStone;
-              } else if (v >= 30) {
-                baseCol = PALETTE.floorPurple;
-              }
-
-              const northWall = map.getTile(gx, gy - 1) === TILE.WALL ? 0.72 : 1.0;
-              const color = shadeColor(baseCol, qVis * northWall, warmth);
-              this.drawCell(ch, color, 1, offsetX + gx * CELL_W, offsetY + gy * CELL_H);
-            }
-          }
-
-          // 2b. Bright centerpiece (stairs '>' or altar '+') & player standing in row gy
-          if (map.centerpiece && gy === map.centerpiece.y) {
-            const cp = map.centerpiece;
-            const cVis = map.visibility[map.idx(cp.x, cp.y)];
-            if (cVis > 0.05) {
-              const cpCol = cp.type === 'stairs' ? PALETTE.centerStairs : PALETTE.centerAltar;
-              const cpChar = cp.type === 'stairs' ? '>' : '+';
-              const qCp = this.quantizeBrightness(Math.max(0.45, cVis));
-              this.drawCell(cpChar, shadeColor(cpCol, qCp, 0), 1, offsetX + cp.x * CELL_W, offsetY + cp.y * CELL_H, 9, true);
-            }
-          }
-
-          if (gy === playerRow) {
-            this.drawPlayer(player, offsetX, offsetY, time);
-          }
-
-          // 2c. Cold stone walls rooted at row gy (fade to ~58% opacity when player is directly behind them)
-          if (gy >= 0 && gy < map.height) {
-            for (let gx = Math.max(0, minGx); gx <= Math.min(map.width - 1, maxGx); gx++) {
-              const idx = gy * map.width + gx;
-              if (map.tiles[idx] !== TILE.WALL) continue;
-
-              const vis = map.visibility[idx];
-              if (vis <= 0.01) continue;
-
-              const h = map.heights[idx];
-              const style = map.wallStyles[idx];
-              const qVis = this.quantizeBrightness(vis);
-              const warmth = this.getTorchWarmth(gx, gy, visibleTorches, time);
-              const sx = offsetX + gx * CELL_W;
-
-              // Occlusion fade if player is directly behind this wall
-              const playerBehind =
-                player.y < gy + 0.12 &&
-                player.y >= gy - h - 0.6 &&
-                Math.abs(player.x - (gx + 0.5)) <= 1.45;
-              const prevAlpha = ctx.globalAlpha;
-              if (playerBehind) ctx.globalAlpha = 0.58;
-
-              const hN = map.getHeight(gx, gy - 1);
-              const hS = map.getHeight(gx, gy + 1);
-              const hW = map.getHeight(gx - 1, gy);
-              const hE = map.getHeight(gx + 1, gy);
-
-              // Draw south-facing vertical stone wall FACE
-              if (h > hS) {
-                const isSideCorner = hW < h || hE < h;
-                const faceTopHex = style === WALL_STYLE.ROUGH ? PALETTE.roughFaceTop : PALETTE.wallFaceTop;
-                const faceBotHex = style === WALL_STYLE.ROUGH ? PALETTE.roughFaceBot : PALETTE.wallFaceBot;
-
-                for (let step = 1; step <= h; step++) {
-                  const faceGy = gy - h + step;
-                  const t = h === 1 ? 0.25 : (step - 1) / (h - 1);
-
-                  let baseFaceColor;
-                  if (style === WALL_STYLE.ROUGH) {
-                    baseFaceColor = lerpColorHex(faceTopHex, faceBotHex, t);
-                  } else {
-                    baseFaceColor = t < 0.5
-                      ? lerpColorHex(faceTopHex, PALETTE.wallFaceMid, t * 2)
-                      : lerpColorHex(PALETTE.wallFaceMid, faceBotHex, (t - 0.5) * 2);
-                  }
-
-                  const styleBright = style === WALL_STYLE.CRACKED ? 0.84 : style === WALL_STYLE.ORNATE ? 1.15 : 1.0;
-                  let col = shadeRgb(baseFaceColor, qVis * styleBright, warmth);
-                  let faceChar = '|';
-                  const fh = hash2D(gx, step + gy * 13, map.seed);
-
-                  if (style === WALL_STYLE.PILLAR) {
-                    // Round stone column shaft + clearly legible stone plinth base
-                    if (step === h) {
-                      faceChar = '=';
-                      col = shadeColor(PALETTE.wallFaceMid, qVis * 1.18, warmth);
-                    } else if (step === 1) {
-                      faceChar = 'I';
-                      col = shadeColor(PALETTE.wallFaceTop, qVis * 1.05, warmth);
-                    } else {
-                      faceChar = ':';
-                      col = shadeColor(PALETTE.wallFaceTop, qVis * 0.92, warmth);
-                    }
-                  } else if (style === WALL_STYLE.ORNATE) {
-                    // Carved stone patterns [=] / +-+
-                    const mod = ((gx % 3) + 3) % 3;
-                    if (step === 1) {
-                      faceChar = mod === 0 ? '[' : mod === 1 ? '=' : ']';
-                    } else if (step === 2) {
-                      faceChar = mod === 1 ? '-' : '+';
-                    } else {
-                      faceChar = '|';
-                    }
-                  } else if (style === WALL_STYLE.MOSSY && t >= 0.5 && fh < 0.45) {
-                    // Mossy dark green flecks on lower part of face
-                    faceChar = fh < 0.16 ? ',' : fh < 0.32 ? '%' : "'";
-                    col = shadeColor(PALETTE.mossGreen, qVis * 1.15, warmth * 0.4);
-                  } else if (style === WALL_STYLE.CRACKED && fh < 0.38) {
-                    faceChar = fh < 0.13 ? '/' : fh < 0.26 ? '\\' : ';';
-                  } else if (style === WALL_STYLE.ROUGH) {
-                    faceChar = fh < 0.25 ? '%' : fh < 0.5 ? '&' : fh < 0.75 ? ':' : ';';
-                  } else if (!isSideCorner) {
-                    if (t > 0.74) faceChar = fh < 0.5 ? ';' : ':';
-                    else if (fh < 0.22) faceChar = '!';
-                    else if (fh < 0.44) faceChar = 'I';
-                    else if (fh < 0.7) faceChar = ':';
-                  }
-
-                  this.drawCell(faceChar, col, 1, sx, offsetY + faceGy * CELL_H, 0, true);
-                }
-
-                // Draw flickering wall torch if mounted here
-                const torch = map.torchLookup.get(idx);
-                if (torch) {
-                  const torchGy = gy - Math.max(1, Math.floor(h * 0.55));
-                  const tp = this.reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(time * 9.0 + torch.phase));
-                  const tChar = tp > 0.65 ? '^' : tp > 0.3 ? '*' : 'i';
-                  const tCol = lerpColorHex(PALETTE.torchWarm, PALETTE.torchBright, Math.round(tp * 3) / 3);
-                  this.drawCell(tChar, tCol, 1, sx, offsetY + torchGy * CELL_H, 8, true);
-                }
-              }
-
-              // Draw wall TOP displaced upward by h rows
-              const topGy = gy - h;
-              const edgeN = hN < h;
-              const edgeS = hS < h;
-              const edgeW = hW < h;
-              const edgeE = hE < h;
-
-              const hNW = map.getHeight(gx - 1, gy - 1);
-              const hNE = map.getHeight(gx + 1, gy - 1);
-              const hSW = map.getHeight(gx - 1, gy + 1);
-              const hSE = map.getHeight(gx + 1, gy + 1);
-              const innerCorner = (!edgeN && !edgeS && !edgeW && !edgeE) &&
-                (hNW < h || hNE < h || hSW < h || hSE < h);
-
-              let topChar = '#';
-              let topColor = PALETTE.wallTopBright;
-              let topGlow = 0;
-
-              const rimHex = style === WALL_STYLE.ORNATE ? PALETTE.wallRimOrnate : PALETTE.wallRim;
-
-              if (style === WALL_STYLE.PILLAR) {
-                // Round stone column capital
-                topChar = 'O';
-                topColor = shadeColor(PALETTE.wallRimOrnate, qVis, warmth);
-                topGlow = vis > 0.35 ? 3 : 0;
-              } else if ((edgeN || edgeS) && (edgeW || edgeE) || innerCorner) {
-                topChar = '+';
-                topColor = shadeColor(rimHex, qVis, warmth);
-                topGlow = vis > 0.4 ? 3 : 0;
-              } else if (edgeS || edgeN) {
-                topChar = '=';
-                topColor = shadeColor(rimHex, qVis, warmth);
-                topGlow = vis > 0.4 ? 3 : 0;
-              } else if (edgeW || edgeE) {
-                topChar = '|';
-                topColor = shadeColor(rimHex, qVis, warmth);
-                topGlow = vis > 0.4 ? 3 : 0;
-              } else {
-                const th = hash2D(gx, gy, map.seed + 31);
-                if (style === WALL_STYLE.ROUGH) {
-                  topChar = th < 0.25 ? '%' : th < 0.5 ? '&' : th < 0.75 ? '@' : '~';
-                  topColor = shadeColor(th > 0.5 ? PALETTE.roughTopBright : PALETTE.roughTopDim, qVis, warmth);
-                } else if (style === WALL_STYLE.MOSSY && th < 0.28) {
-                  topChar = th < 0.1 ? ',' : th < 0.2 ? '%' : "'";
-                  topColor = shadeColor(PALETTE.mossBright, qVis, warmth * 0.4);
-                } else if (style === WALL_STYLE.CRACKED && th > 0.82) {
-                  topChar = th > 0.91 ? '/' : '\\';
-                  topColor = shadeColor(PALETTE.wallTopDim, qVis * 0.85, warmth);
-                } else if ((gx + gy) % 2 === 0) {
-                  topChar = th > 0.92 ? '%' : th > 0.86 ? '&' : '#';
-                  topColor = shadeColor(PALETTE.wallTopBright, qVis, warmth);
-                } else {
-                  topChar = th > 0.94 ? '@' : '=';
-                  topColor = shadeColor(PALETTE.wallTopDim, qVis, warmth);
-                }
-              }
-
-              this.drawCell(topChar, topColor, 1, sx, offsetY + topGy * CELL_H, topGlow, true);
-              if (playerBehind) ctx.globalAlpha = prevAlpha;
+        vctx.save();
+        vctx.globalAlpha = 0.62;
+        for (let gy = oMinY; gy <= oMaxY; gy++) {
+          const row = gy * map.width;
+          for (let gx = oMinX; gx <= oMaxX; gx++) {
+            const idx = row + gx;
+            if (map.tiles[idx] !== TILE.WALL) continue;
+            const visLvl = map.visLevel[idx];
+            if (visLvl === 0) continue;
+            const h = map.heights[idx];
+            if (player.y < gy + 0.12 && player.y >= gy - h - 0.6 && Math.abs(player.x - (gx + 0.5)) <= 1.45) {
+              this.drawWallTile(vctx, map, gx, gy, idx, visLvl, glowTier, offsetX, offsetY, false);
             }
           }
         }
+        vctx.restore();
+
+        // 7. Pre-baked CRT scanlines & vignette (single blit on virtual screen)
+        if (this.settings.crtEnabled) {
+          vctx.drawImage(this.crtCanvas, 0, 0);
+        }
+
+        // 8. Crisp integer/aspect upscale from virtualCanvas -> main window canvas
+        const ctx = this.ctx;
+        const vp = this.viewport;
+        ctx.fillStyle = PALETTE.bg;
+        ctx.fillRect(0, 0, vp.canvasW, vp.canvasH);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(this.virtualCanvas, vp.dstX, vp.dstY, vp.dstW, vp.dstH);
+
+        // Cheap toggleable chromatic aberration (2 offset lighter blits)
+        if (this.settings.chromaticEnabled) {
+          const shift = Math.max(1, Math.round(vp.dstW / this.viewW));
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.06;
+          ctx.drawImage(this.virtualCanvas, vp.dstX - shift, vp.dstY, vp.dstW, vp.dstH);
+          ctx.drawImage(this.virtualCanvas, vp.dstX + shift, vp.dstY, vp.dstW, vp.dstH);
+          ctx.restore();
+        }
+
+        this.lastChunksDrawn = chunksDrawn;
+        this.lastFrameMs = performance.now() - tStart;
       }
 
-      drawPlayer(player, offsetX, offsetY, time) {
+      drawPlayer(targetCtx, player, offsetX, offsetY, time, glowTier) {
         const pulse = this.reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(time * 5.2));
         const bob = this.reducedMotion ? 0 : Math.sin(player.walkPhase) * 1.4;
         const px = offsetX + (player.x - 0.5) * CELL_W;
         const py = offsetY + (player.y - 0.5) * CELL_H;
+        const fullBright = brightToStep(1.0);
 
         // Small ASCII shadow glyph beneath player
-        this.drawCell('_', PALETTE.playerShadow, 0.85, px, py + 4);
+        targetCtx.save();
+        targetCtx.globalAlpha = 0.85;
+        this.drawSpriteTo(targetCtx, CID_UNDER, colorLookupIdx(COLOR_ID.PLAYER_SHADOW, 0, fullBright), 0, 0, 0, px, py + 4);
+        targetCtx.restore();
 
-        // Pulsing green/white core '@' with pre-baked soft neon glow
-        const coreColor = lerpColorHex(PALETTE.playerCore, PALETTE.playerBright, Math.round(pulse * 4) / 4 * 0.65);
-        this.drawCell('@', coreColor, 1, px, py - 2 + bob, 9);
+        // Pulsing green/white core '@' with pre-baked glow tier
+        const pIdx = COLOR_ID.PLAYER_0 + Math.round(pulse * 4);
+        this.drawSpriteTo(targetCtx, CID_AT, colorLookupIdx(pIdx, 0, fullBright), glowTier, 0, 9, px, py - 2 + bob);
       }
     }
 
     // =========================================================================
-    // 7. GAME SHELL, HUD & STATE MACHINE
+    // 7. GAME SHELL, HUD, ESC SETTINGS MENU & FIXED-TIMESTEP LOOP
     // =========================================================================
     class GameApp {
       constructor() {
         this.canvas = document.getElementById('game-canvas');
         this.hudExploredEl = document.getElementById('hud-explored-val');
         this.hudSeedEl = document.getElementById('hud-seed-val');
+        this.hudPerfEl = document.getElementById('hud-perf');
         this.menuSeedEl = document.getElementById('menu-seed-val');
         this.menuExploredEl = document.getElementById('menu-explored-val');
         this.seedInput = document.getElementById('seed-input');
-        this.crtBtn = document.getElementById('btn-toggle-crt');
+        this.menuButtons = Array.from(document.querySelectorAll('#menu-list .menu-item'));
+        this.selectedMenuIdx = 0;
 
-        this.renderer = new AsciiRenderer(this.canvas);
+        this.settings = loadSettings();
+        this.renderer = new AsciiRenderer(this.canvas, this.settings);
         this.input = new InputManager();
 
         this.lastExploredPct = -1;
@@ -2512,8 +3199,17 @@
         this.camY = 0;
         this.time = 0;
         this.lastTs = 0;
+        this.accumulator = 0;
+
+        // Smoothed FPS / frame-time counters updated every ~250ms
+        this.fpsSamples = 0;
+        this.fpsAccumTime = 0;
+        this.fpsFrameMsSum = 0;
+        this.displayFps = 60;
+        this.displayFrameMs = 0;
 
         this.initSeed(this.randomSeed());
+        this.syncSettingsUi();
         this.bindUi();
 
         // Support ?autostart=1 for automated testing
@@ -2524,8 +3220,21 @@
           this.setState('title');
         }
 
-        window.addEventListener('resize', () => this.renderer.resize());
+        window.addEventListener('resize', () => {
+          this.renderer.resize();
+          if (this.map) {
+            this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
+            if (this.state === 'paused') {
+              this.renderer.render(this.map, this.player, this.camX, this.camY, this.time);
+            }
+          }
+          this.syncPerfHud(true);
+        });
         requestAnimationFrame((ts) => this.loop(ts));
+      }
+
+      getLightRadius() {
+        return computeAdaptiveLightRadius(this.renderer.viewW, this.renderer.viewH);
       }
 
       randomSeed() {
@@ -2538,7 +3247,7 @@
         this.player = new Player(this.map.spawn.x, this.map.spawn.y);
         this.camX = this.player.x;
         this.camY = this.player.y;
-        this.map.updateFogOfWar(this.player.x, this.player.y);
+        this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
 
         this.hudSeedEl.textContent = String(this.map.seed);
         this.menuSeedEl.textContent = String(this.map.seed);
@@ -2559,10 +3268,106 @@
         document.body.dataset.seed = String(this.map.seed);
       }
 
+      syncPerfHud(force = false) {
+        if (!this.settings.showFps) {
+          this.hudPerfEl.hidden = true;
+          return;
+        }
+        this.hudPerfEl.hidden = false;
+        if (force || this.fpsSamples === 0) {
+          const vp = this.renderer.viewport;
+          this.hudPerfEl.textContent = `FPS:${this.displayFps} ${this.displayFrameMs.toFixed(1)}ms ${vp.label} ${this.settings.aspectRatio} C:${this.renderer.lastChunksDrawn}`;
+        }
+      }
+
+      syncSettingsUi() {
+        document.getElementById('val-resolution').textContent = this.settings.resolutionPreset;
+        document.getElementById('val-aspect').textContent = this.settings.aspectRatio;
+        document.getElementById('val-integer').textContent = this.settings.integerScaling ? 'On' : 'Off';
+        document.getElementById('val-crt').textContent = this.settings.crtEnabled ? 'On' : 'Off';
+        document.getElementById('val-chromatic').textContent = this.settings.chromaticEnabled ? 'On' : 'Off';
+        const glowLabel = this.settings.glowMode === 'off' ? 'Off' : this.settings.glowMode === 'low' ? 'Low' : 'High';
+        document.getElementById('val-glow').textContent = glowLabel;
+        document.getElementById('val-fps').textContent = this.settings.showFps ? 'On' : 'Off';
+        this.syncPerfHud(true);
+        this.highlightMenuIndex(this.selectedMenuIdx);
+      }
+
+      applySettings(next) {
+        this.settings = sanitizeSettings(next);
+        saveSettings(this.settings);
+        this.renderer.applySettings(this.settings, this.map);
+        if (this.map) {
+          this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
+        }
+        this.syncSettingsUi();
+        // Re-render current frame immediately so changes apply visibly even while paused
+        if (this.map) {
+          this.renderer.render(this.map, this.player, this.camX, this.camY, this.time);
+          this.syncPerfHud(true);
+        }
+      }
+
+      cycleSetting(key, dir = 1) {
+        const next = { ...this.settings };
+        if (key === 'resolutionPreset') {
+          const idx = RESOLUTION_PRESETS.indexOf(next.resolutionPreset);
+          next.resolutionPreset = RESOLUTION_PRESETS[(idx + dir + RESOLUTION_PRESETS.length) % RESOLUTION_PRESETS.length];
+        } else if (key === 'aspectRatio') {
+          const idx = ASPECT_RATIOS.indexOf(next.aspectRatio);
+          next.aspectRatio = ASPECT_RATIOS[(idx + dir + ASPECT_RATIOS.length) % ASPECT_RATIOS.length];
+        } else if (key === 'glowMode') {
+          const idx = GLOW_MODES.indexOf(next.glowMode);
+          next.glowMode = GLOW_MODES[(idx + dir + GLOW_MODES.length) % GLOW_MODES.length];
+        } else if (key === 'integerScaling' || key === 'crtEnabled' || key === 'chromaticEnabled' || key === 'showFps') {
+          next[key] = !next[key];
+        }
+        this.applySettings(next);
+      }
+
+      highlightMenuIndex(idx) {
+        const len = this.menuButtons.length;
+        this.selectedMenuIdx = ((idx % len) + len) % len;
+        for (let i = 0; i < len; i++) {
+          this.menuButtons[i].classList.toggle('is-selected', i === this.selectedMenuIdx);
+        }
+      }
+
+      activateMenuItem(btn, dir = 1) {
+        if (!btn) return;
+        const setting = btn.dataset.setting;
+        const action = btn.dataset.action;
+        if (setting) {
+          this.cycleSetting(setting, dir);
+        } else if (action === 'resume') {
+          this.setState('playing');
+        } else if (action === 'regen') {
+          this.initSeed(this.randomSeed());
+          this.setState('playing');
+        } else if (action === 'title') {
+          this.setState('title');
+        }
+      }
+
+      toggleFullscreen() {
+        try {
+          if (!document.fullscreenElement) {
+            if (document.documentElement.requestFullscreen) {
+              Promise.resolve(document.documentElement.requestFullscreen()).catch(() => {});
+            }
+          } else if (document.exitFullscreen) {
+            Promise.resolve(document.exitFullscreen()).catch(() => {});
+          }
+        } catch {
+          // Ignore environments where Fullscreen API is unavailable
+        }
+      }
+
       setState(nextState) {
         this.state = nextState;
         document.body.dataset.state = nextState;
         this.input.clear();
+        this.accumulator = 0;
         if (nextState === 'playing') {
           if (document.activeElement && document.activeElement !== this.canvas) {
             document.activeElement.blur();
@@ -2571,6 +3376,7 @@
         } else if (nextState === 'paused') {
           this.menuSeedEl.textContent = String(this.map.seed);
           this.menuExploredEl.textContent = `${this.map.getExploredPercent()}%`;
+          this.highlightMenuIndex(this.selectedMenuIdx);
         }
       }
 
@@ -2585,6 +3391,32 @@
         this.input.onRegen = () => {
           this.initSeed(this.randomSeed());
           if (this.state === 'paused') this.setState('playing');
+        };
+        this.input.onF3 = () => {
+          this.applySettings({ ...this.settings, showFps: !this.settings.showFps });
+        };
+        this.input.onFullscreen = () => {
+          this.toggleFullscreen();
+        };
+        this.input.onMenuKey = (e) => {
+          const code = e.code;
+          if (code === 'KeyW' || code === 'ArrowUp') {
+            this.highlightMenuIndex(this.selectedMenuIdx - 1);
+            return true;
+          }
+          if (code === 'KeyS' || code === 'ArrowDown') {
+            this.highlightMenuIndex(this.selectedMenuIdx + 1);
+            return true;
+          }
+          if (code === 'KeyA' || code === 'ArrowLeft') {
+            this.activateMenuItem(this.menuButtons[this.selectedMenuIdx], -1);
+            return true;
+          }
+          if (code === 'KeyD' || code === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
+            this.activateMenuItem(this.menuButtons[this.selectedMenuIdx], 1);
+            return true;
+          }
+          return false;
         };
 
         document.getElementById('btn-start').addEventListener('click', (e) => {
@@ -2602,27 +3434,15 @@
           this.initSeed(this.randomSeed());
         });
 
-        document.getElementById('btn-resume').addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          this.setState('playing');
-        });
-
-        document.getElementById('btn-regen').addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          this.initSeed(this.randomSeed());
-          this.setState('playing');
-        });
-
-        document.getElementById('btn-title').addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          this.setState('title');
-        });
-
-        this.crtBtn.addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          this.renderer.crtEnabled = !this.renderer.crtEnabled;
-          document.body.classList.toggle('no-crt', !this.renderer.crtEnabled);
-          this.crtBtn.textContent = `CRT Post-Process: ${this.renderer.crtEnabled ? 'On' : 'Off'}`;
+        this.menuButtons.forEach((btn, idx) => {
+          btn.addEventListener('mouseenter', () => {
+            this.highlightMenuIndex(idx);
+          });
+          btn.addEventListener('click', (e) => {
+            e.currentTarget.blur();
+            this.highlightMenuIndex(idx);
+            this.activateMenuItem(btn, 1);
+          });
         });
 
         document.getElementById('seed-form').addEventListener('submit', (e) => {
@@ -2639,13 +3459,20 @@
         if (!this.lastTs) this.lastTs = ts;
         const rawDt = (ts - this.lastTs) / 1000;
         this.lastTs = ts;
-        const dt = Math.min(rawDt, 0.05);
+        // Clamp dt to prevent tunneling / spiral of death after tab switches
+        const dt = clamp(rawDt, 0, 0.05);
         this.time += dt;
 
+        // Fixed timestep logic update (60 Hz)
         if (this.state === 'playing') {
+          this.accumulator = Math.min(this.accumulator + dt, FIXED_DT * 4);
           const move = this.input.getMoveVector();
-          this.player.update(dt, move, this.map);
-          this.map.updateFogOfWar(this.player.x, this.player.y);
+          const lightRadius = this.getLightRadius();
+          while (this.accumulator >= FIXED_DT) {
+            this.player.update(FIXED_DT, move, this.map);
+            this.map.updateFogOfWar(this.player.x, this.player.y, false, lightRadius);
+            this.accumulator -= FIXED_DT;
+          }
           this.syncExploredHud();
 
           // Smooth camera lerp centered on player
@@ -2660,12 +3487,24 @@
 
         if (this.state !== 'paused') {
           this.renderer.render(this.map, this.player, this.camX, this.camY, this.time);
+
+          this.fpsSamples++;
+          this.fpsAccumTime += rawDt > 0 ? Math.min(rawDt, 0.25) : FIXED_DT;
+          this.fpsFrameMsSum += this.renderer.lastFrameMs;
+          if (this.fpsAccumTime >= 0.25) {
+            this.displayFps = Math.round(this.fpsSamples / this.fpsAccumTime);
+            this.displayFrameMs = this.fpsFrameMsSum / this.fpsSamples;
+            this.fpsSamples = 0;
+            this.fpsAccumTime = 0;
+            this.fpsFrameMsSum = 0;
+            this.syncPerfHud(true);
+          }
         }
         requestAnimationFrame((nextTs) => this.loop(nextTs));
       }
     }
 
-    // Export pure classes for unit testing when loaded in a Node test harness;
+    // Export pure classes & layout helpers for unit testing when loaded in a Node test harness;
     // otherwise boot the browser application.
     if (typeof globalThis !== 'undefined' && globalThis.__TEST_EXPORTS__) {
       globalThis.__TEST_EXPORTS__.DungeonMap = DungeonMap;
@@ -2678,6 +3517,12 @@
       globalThis.__TEST_EXPORTS__.MAP_H = MAP_H;
       globalThis.__TEST_EXPORTS__.PLAYER_SPEED = PLAYER_SPEED;
       globalThis.__TEST_EXPORTS__.PLAYER_RADIUS = PLAYER_RADIUS;
+      globalThis.__TEST_EXPORTS__.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
+      globalThis.__TEST_EXPORTS__.RESOLUTION_PRESETS = RESOLUTION_PRESETS;
+      globalThis.__TEST_EXPORTS__.computeVirtualViewport = computeVirtualViewport;
+      globalThis.__TEST_EXPORTS__.computeAdaptiveLightRadius = computeAdaptiveLightRadius;
+      globalThis.__TEST_EXPORTS__.COLOR_STRINGS = COLOR_STRINGS;
+      globalThis.__TEST_EXPORTS__.sanitizeSettings = sanitizeSettings;
     } else {
       window.__GAME__ = new GameApp();
     }
