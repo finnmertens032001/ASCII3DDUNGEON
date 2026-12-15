@@ -1,0 +1,1935 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CRYPT // 2.5D ASCII Roguelike</title>
+  <meta name="description" content="A top-down 2.5D ASCII roguelike test build rendered entirely with monospace glyphs, extruded walls, fog of war, and CRT effects." />
+  <meta property="og:title" content="CRYPT // 2.5D ASCII Roguelike" />
+  <meta property="og:description" content="A top-down 2.5D ASCII roguelike test build rendered entirely with monospace glyphs, extruded walls, fog of war, and CRT effects." />
+  <meta property="og:type" content="website" />
+  <style>
+    :root {
+      --bg-black: #000000;
+      --orange: #ff9a1f;
+      --orange-dim: #9e4c11;
+      --green: #3dff5c;
+      --purple: #6b3fd4;
+      --white: #f2f4f8;
+      --muted: #7c8298;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-black);
+      color: var(--white);
+      font-family: var(--font-mono);
+      user-select: none;
+      -webkit-font-smoothing: none;
+    }
+
+    #game-canvas {
+      display: block;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      outline: none;
+    }
+
+    #crt-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      pointer-events: none;
+      background-image:
+        repeating-linear-gradient(
+          to bottom,
+          rgba(0, 0, 0, 0) 0px,
+          rgba(0, 0, 0, 0) 2px,
+          rgba(0, 0, 0, 0.24) 2px,
+          rgba(0, 0, 0, 0.24) 3px
+        ),
+        radial-gradient(
+          circle at 50% 50%,
+          rgba(0, 0, 0, 0) 52%,
+          rgba(0, 0, 0, 0.18) 78%,
+          rgba(0, 0, 0, 0.62) 100%
+        );
+      animation: crt-flicker 0.14s infinite alternate;
+    }
+
+    @keyframes crt-flicker {
+      0% { opacity: 0.94; }
+      100% { opacity: 1; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #crt-overlay { animation: none; }
+    }
+
+    body.no-crt #crt-overlay {
+      display: none;
+    }
+
+    /* Top HUD bar matching terminal roguelike style */
+    #hud-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 14px;
+      background: rgba(0, 0, 0, 0.88);
+      border-bottom: 1px solid rgba(255, 154, 31, 0.22);
+      font-size: clamp(11px, 1.35vw, 15px);
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    body[data-state="title"] #hud-bar {
+      display: none;
+    }
+
+    .hud-group {
+      display: flex;
+      align-items: center;
+      gap: clamp(8px, 1.8vw, 22px);
+      min-width: 0;
+    }
+
+    .hud-group:first-child {
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .hud-group:last-child {
+      flex-shrink: 0;
+    }
+
+    .hud-btn {
+      background: transparent;
+      border: none;
+      padding: 4px 6px;
+      margin: -4px -6px;
+      font: inherit;
+      color: var(--green);
+      text-shadow: 0 0 8px rgba(61, 255, 92, 0.75);
+      cursor: pointer;
+      pointer-events: auto;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: color 120ms ease, text-shadow 120ms ease;
+    }
+
+    .hud-btn:hover,
+    .hud-btn:focus-visible {
+      color: #ffffff;
+      text-shadow: 0 0 12px rgba(61, 255, 92, 0.95);
+      outline: 1px solid rgba(61, 255, 92, 0.55);
+    }
+
+    .hud-btn-orange {
+      color: var(--orange);
+      text-shadow: 0 0 8px rgba(255, 154, 31, 0.65);
+    }
+
+    .hud-btn-orange:hover,
+    .hud-btn-orange:focus-visible {
+      color: #ffd599;
+      outline: 1px solid rgba(255, 154, 31, 0.55);
+    }
+
+    .hud-level {
+      color: var(--white);
+      text-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hud-quest {
+      color: var(--orange);
+      text-shadow: 0 0 9px rgba(255, 154, 31, 0.7);
+    }
+
+    .hud-explored {
+      color: var(--white);
+      text-shadow: 0 0 6px rgba(255, 255, 255, 0.3);
+    }
+
+    .hud-seed {
+      color: var(--muted);
+    }
+
+    .hud-seed-val {
+      color: #c2b3ff;
+    }
+
+    .hud-lives {
+      color: var(--white);
+    }
+
+    .hud-lives-pips {
+      color: var(--green);
+      text-shadow: 0 0 8px rgba(61, 255, 92, 0.8);
+      letter-spacing: 1px;
+    }
+
+    @media (max-width: 780px) {
+      .hud-hide-sm {
+        display: none;
+      }
+    }
+
+    @media (max-width: 560px) {
+      #hud-bar {
+        padding: 7px 10px;
+        gap: 8px;
+      }
+      .hud-quest {
+        display: none;
+      }
+    }
+
+    /* Overlay shell for Title and Pause Menu (no backdrop-filter over canvas) */
+    .overlay-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.58) 0%, rgba(0, 0, 0, 0.36) 65%, rgba(0, 0, 0, 0.72) 100%);
+    }
+
+    body[data-state="title"] #title-screen {
+      display: flex;
+    }
+
+    body[data-state="paused"] #pause-screen {
+      display: flex;
+    }
+
+    .terminal-panel {
+      width: min(520px, 100%);
+      background: rgba(6, 5, 10, 0.95);
+      border: 1px solid rgba(255, 154, 31, 0.65);
+      box-shadow: 0 0 32px rgba(255, 154, 31, 0.14), inset 0 0 24px rgba(107, 63, 212, 0.14);
+      padding: 28px 28px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .ascii-title-lockup {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      text-align: center;
+    }
+
+    .ascii-logo {
+      width: 100%;
+      max-width: 360px;
+      height: auto;
+      display: block;
+    }
+
+    .title-sub {
+      font-size: 13px;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+
+    .action-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .term-cta {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 18px;
+      background: rgba(61, 255, 92, 0.1);
+      border: 1px solid var(--green);
+      color: var(--green);
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      text-shadow: 0 0 8px rgba(61, 255, 92, 0.65);
+      transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+    }
+
+    .term-cta:hover,
+    .term-cta:focus-visible {
+      background: var(--green);
+      color: #000000;
+      text-shadow: none;
+      outline: none;
+    }
+
+    .term-secondary {
+      width: 100%;
+      min-height: 42px;
+      padding: 9px 16px;
+      background: transparent;
+      border: 1px solid rgba(255, 154, 31, 0.45);
+      color: var(--orange);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      cursor: pointer;
+      transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+    }
+
+    .term-secondary:hover,
+    .term-secondary:focus-visible {
+      border-color: var(--orange);
+      background: rgba(255, 154, 31, 0.12);
+      color: #ffd8a6;
+      outline: none;
+    }
+
+    .seed-row {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .seed-input {
+      flex: 1;
+      min-height: 40px;
+      padding: 8px 12px;
+      background: #050408;
+      border: 1px solid rgba(107, 63, 212, 0.6);
+      color: var(--white);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .seed-input:focus {
+      outline: none;
+      border-color: var(--orange);
+    }
+
+    .seed-apply {
+      min-height: 40px;
+      padding: 8px 14px;
+      background: rgba(107, 63, 212, 0.22);
+      border: 1px solid rgba(107, 63, 212, 0.75);
+      color: #d6c8ff;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .seed-apply:hover,
+    .seed-apply:focus-visible {
+      background: rgba(107, 63, 212, 0.45);
+      color: #ffffff;
+      outline: none;
+    }
+
+    .stats-line {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+
+    .stats-line strong {
+      color: var(--white);
+      font-weight: 600;
+    }
+
+    .controls-hint {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+
+    .controls-hint span {
+      color: var(--orange);
+    }
+
+    .menu-heading {
+      font-size: 18px;
+      color: var(--orange);
+      text-shadow: 0 0 10px rgba(255, 154, 31, 0.55);
+      text-align: center;
+      letter-spacing: 0.08em;
+    }
+  </style>
+</head>
+<body data-state="title">
+  <canvas id="game-canvas" data-testid="dungeon-canvas" aria-label="2.5D ASCII Dungeon Viewport" tabindex="0"></canvas>
+  <div id="crt-overlay" aria-hidden="true"></div>
+
+  <header id="hud-bar" aria-label="Game Status Bar">
+    <div class="hud-group">
+      <button id="btn-menu" class="hud-btn" type="button" aria-label="Open menu (Escape)">[Esc:Menu]</button>
+      <span class="hud-level">Level:<span id="hud-level-val">1-1</span><span class="hud-quest">-&gt;Explore the dungeon</span></span>
+    </div>
+    <div class="hud-group">
+      <span class="hud-explored">Explored:<span id="hud-explored-val">0%</span></span>
+      <span class="hud-seed hud-hide-sm">Seed:<span id="hud-seed-val" class="hud-seed-val">0</span> <button id="btn-hud-regen" class="hud-btn hud-btn-orange" type="button" aria-label="Generate new dungeon seed (R)">[R]</button></span>
+      <span class="hud-lives">Lives:<span id="hud-lives-val" class="hud-lives-pips">###</span></span>
+    </div>
+  </header>
+
+  <section id="title-screen" class="overlay-screen" aria-label="Title Screen">
+    <div class="terminal-panel">
+      <div class="ascii-title-lockup">
+        <svg class="ascii-logo" viewBox="0 0 360 96" role="img" aria-label="CRYPT 2.5D">
+          <rect x="4" y="4" width="352" height="88" fill="none" stroke="#ff9a1f" stroke-width="1.5" stroke-dasharray="6 4" />
+          <text x="180" y="34" text-anchor="middle" fill="#ff9a1f" font-family="monospace" font-size="13" letter-spacing="3">+== 2.5D ASCII ROGUELIKE ==+</text>
+          <text x="180" y="66" text-anchor="middle" fill="#3dff5c" font-family="monospace" font-size="34" font-weight="bold" letter-spacing="8">CRYPT</text>
+          <text x="180" y="84" text-anchor="middle" fill="#8b6fe8" font-family="monospace" font-size="11" letter-spacing="2">#=#=# EXTRUDED GLYPH DEPTH #=#=#</text>
+        </svg>
+        <p class="title-sub">Procedural dungeon · 2.5D occluded walls · Real-time fog of war</p>
+      </div>
+
+      <div class="action-stack">
+        <button id="btn-start" class="term-cta" data-start="true" type="button">[ Enter / Space ] Enter Dungeon</button>
+      </div>
+
+      <p class="controls-hint">
+        <span>WASD</span> / <span>Arrows</span> Move &nbsp;·&nbsp; <span>R</span> New Seed &nbsp;·&nbsp; <span>Esc</span> Menu
+      </p>
+    </div>
+  </section>
+
+  <section id="pause-screen" class="overlay-screen" aria-label="Pause Menu">
+    <div class="terminal-panel">
+      <h2 class="menu-heading">+== SYSTEM PAUSED ==+</h2>
+
+      <div class="stats-line">
+        <span>Seed: <strong id="menu-seed-val">0</strong></span>
+        <span>Explored: <strong id="menu-explored-val">0%</strong></span>
+      </div>
+
+      <form id="seed-form" class="seed-row">
+        <label for="seed-input" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Custom Seed</label>
+        <input id="seed-input" class="seed-input" type="text" inputmode="numeric" maxlength="10" placeholder="Enter seed number..." />
+        <button id="btn-apply-seed" class="seed-apply" type="submit">Load Seed</button>
+      </form>
+
+      <div class="action-stack">
+        <button id="btn-resume" class="term-cta" type="button">Resume Exploring (Esc)</button>
+        <button id="btn-regen" class="term-secondary" type="button">New Random Dungeon (R)</button>
+        <button id="btn-toggle-crt" class="term-secondary" type="button">CRT Post-Process: On</button>
+        <button id="btn-title" class="term-secondary" type="button">Return to Title</button>
+      </div>
+    </div>
+  </section>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. CONSTANTS & CONFIGURATION
+    // =========================================================================
+    const CELL_W = 14;
+    const CELL_H = 18;
+    const MAP_W = 72;
+    const MAP_H = 48;
+
+    const WALL_HEIGHTS = {
+      FLOOR: 0,
+      LOW: 1,
+      ROUGH: 1,
+      ROOM: 2,
+      PILLAR: 3,
+      ORNATE: 3,
+      OUTER: 3,
+      MAX: 3,
+    };
+
+    const TILE = {
+      VOID: 0,
+      FLOOR: 1,
+      WALL: 2,
+    };
+
+    const WALL_STYLE = {
+      PLAIN: 0,
+      CRACKED: 1,
+      MOSSY: 2,
+      ROUGH: 3,
+      ORNATE: 4,
+      PILLAR: 5,
+      LOW: 6,
+    };
+
+    const PALETTE = {
+      bg: '#000000',
+      playerCore: '#3dff5c',
+      playerBright: '#c9ffd2',
+      playerShadow: '#163d22',
+      wallRim: '#b8c4d8',
+      wallRimOrnate: '#dce6f5',
+      wallTopBright: '#c8ccd4',
+      wallTopDim: '#8a90a0',
+      roughTopBright: '#9aa4ba',
+      roughTopDim: '#68738c',
+      wallFaceTop: '#7d8699',
+      wallFaceMid: '#434c61',
+      wallFaceBot: '#1c2030',
+      roughFaceTop: '#64708a',
+      roughFaceBot: '#161b29',
+      mossGreen: '#2f5d3a',
+      mossBright: '#40784d',
+      torchWarm: '#ff9429',
+      torchBright: '#ffe066',
+      torchTint: '#ff9e42',
+      voidPurple: '#6b3fd4',
+      floorStone: '#3c4559',
+      floorSlate: '#4a546b',
+      floorPurple: '#4c3f6e',
+      floorPuddle: '#346496',
+    };
+
+    const FONT_STACK = "'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace";
+    const VOID_NOISE_STR = 'HUMANSNOT@FOR@';
+    const LIGHT_RADIUS = 11.5;
+    const TORCH_RADIUS = 5.6;
+    const PLAYER_SPEED = 5.8;
+    const PLAYER_RADIUS = 0.22;
+    const CAMERA_LERP_RATE = 10.5;
+
+    // =========================================================================
+    // 2. DETERMINISTIC PRNG & HASHING
+    // =========================================================================
+    function createRng(seed) {
+      let a = (seed >>> 0) || 1;
+      return function next() {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function hash2D(x, y, seed = 1337) {
+      let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
+      h = (h ^ (h >>> 13)) | 0;
+      h = Math.imul(h, 1274126177);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    }
+
+    function clamp(v, lo, hi) {
+      return v < lo ? lo : v > hi ? hi : v;
+    }
+
+    function lerpColorHex(hexA, hexB, t) {
+      const a = parseInt(hexA.slice(1), 16);
+      const b = parseInt(hexB.slice(1), 16);
+      const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+      const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+      const r = Math.round(ar + (br - ar) * t);
+      const g = Math.round(ag + (bg - ag) * t);
+      const bl = Math.round(ab + (bb - ab) * t);
+      return `rgb(${r},${g},${bl})`;
+    }
+
+    function shadeColor(hex, brightFactor, warmth = 0) {
+      const v = parseInt(hex.slice(1), 16);
+      let r = (v >> 16) & 255;
+      let g = (v >> 8) & 255;
+      let b = v & 255;
+      if (warmth > 0) {
+        const tv = parseInt(PALETTE.torchTint.slice(1), 16);
+        const tr = (tv >> 16) & 255, tg = (tv >> 8) & 255, tb = tv & 255;
+        const w = warmth * 0.78;
+        r = r + (tr - r) * w;
+        g = g + (tg - g) * w;
+        b = b + (tb - b) * w;
+      }
+      const torchLift = 1 + warmth * 0.34;
+      r = Math.min(255, Math.round(r * brightFactor * torchLift));
+      g = Math.min(255, Math.round(g * brightFactor * torchLift));
+      b = Math.min(255, Math.round(b * brightFactor * torchLift));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function shadeRgb(rgbStr, brightFactor, warmth = 0) {
+      const m = rgbStr.match(/\d+/g);
+      if (!m) return rgbStr;
+      let r = Number(m[0]), g = Number(m[1]), b = Number(m[2]);
+      if (warmth > 0) {
+        const tv = parseInt(PALETTE.torchTint.slice(1), 16);
+        const tr = (tv >> 16) & 255, tg = (tv >> 8) & 255, tb = tv & 255;
+        const w = warmth * 0.78;
+        r = r + (tr - r) * w;
+        g = g + (tg - g) * w;
+        b = b + (tb - b) * w;
+      }
+      const torchLift = 1 + warmth * 0.34;
+      return `rgb(${Math.min(255, Math.round(r * brightFactor * torchLift))},${Math.min(255, Math.round(g * brightFactor * torchLift))},${Math.min(255, Math.round(b * brightFactor * torchLift))})`;
+    }
+
+    // =========================================================================
+    // 3. PROCEDURAL DUNGEON GENERATOR (ROOMS, CORRIDORS, DECORATIONS)
+    // =========================================================================
+    class DungeonMap {
+      constructor(width, height, seed) {
+        this.width = width;
+        this.height = height;
+        this.seed = seed >>> 0;
+        const size = width * height;
+        this.tiles = new Uint8Array(size);
+        this.heights = new Uint8Array(size);
+        this.wallStyles = new Uint8Array(size);
+        this.roomFloorMask = new Uint8Array(size);
+        this.corridorMask = new Uint8Array(size);
+        this.explored = new Uint8Array(size);
+        this.visibility = new Float32Array(size);
+        this.visSnapshot = new Float32Array(size);
+        this.lastFogX = -999;
+        this.lastFogY = -999;
+        this.floorVariant = new Uint8Array(size);
+        this.rooms = [];
+        this.corridors = [];
+        this.torches = [];
+        this.torchLookup = new Map();
+        this.walkableCount = 0;
+        this.exploredWalkableCount = 0;
+        this.spawn = { x: Math.floor(width / 2) + 0.5, y: Math.floor(height / 2) + 0.5 };
+        this.generate();
+      }
+
+      idx(x, y) {
+        return y * this.width + x;
+      }
+
+      inBounds(x, y) {
+        return x >= 0 && y >= 0 && x < this.width && y < this.height;
+      }
+
+      getTile(x, y) {
+        if (!this.inBounds(x, y)) return TILE.VOID;
+        return this.tiles[y * this.width + x];
+      }
+
+      getHeight(x, y) {
+        if (!this.inBounds(x, y)) return 0;
+        return this.heights[y * this.width + x];
+      }
+
+      getWallStyle(x, y) {
+        if (!this.inBounds(x, y)) return WALL_STYLE.PLAIN;
+        return this.wallStyles[y * this.width + x];
+      }
+
+      isSolid(x, y) {
+        return this.getTile(x, y) !== TILE.FLOOR;
+      }
+
+      carveRoomRect(x, y, w, h) {
+        for (let ty = y; ty < y + h; ty++) {
+          for (let tx = x; tx < x + w; tx++) {
+            if (tx >= 4 && ty >= 4 && tx < this.width - 4 && ty < this.height - 4) {
+              const i = this.idx(tx, ty);
+              this.tiles[i] = TILE.FLOOR;
+              this.roomFloorMask[i] = 1;
+            }
+          }
+        }
+      }
+
+      carveCorridorRect(x, y, w, h) {
+        for (let ty = y; ty < y + h; ty++) {
+          for (let tx = x; tx < x + w; tx++) {
+            if (tx >= 4 && ty >= 4 && tx < this.width - 4 && ty < this.height - 4) {
+              const i = this.idx(tx, ty);
+              this.tiles[i] = TILE.FLOOR;
+              if (!this.roomFloorMask[i]) {
+                this.corridorMask[i] = 1;
+              }
+            }
+          }
+        }
+      }
+
+      carveCorridor(x1, y1, x2, y2, rng) {
+        const horizFirst = rng() < 0.5;
+        const brush = rng() < 0.35 ? 4 : 3; // Wide corridors (3 or 4 tiles), never 1 tile
+        const half = Math.floor(brush / 2);
+        this.corridors.push({ x1, y1, x2, y2, width: brush });
+        if (horizFirst) {
+          const sx = Math.min(x1, x2), ex = Math.max(x1, x2);
+          this.carveCorridorRect(sx - half, y1 - half, ex - sx + brush, brush);
+          const sy = Math.min(y1, y2), ey = Math.max(y1, y2);
+          this.carveCorridorRect(x2 - half, sy - half, brush, ey - sy + brush);
+        } else {
+          const sy = Math.min(y1, y2), ey = Math.max(y1, y2);
+          this.carveCorridorRect(x1 - half, sy - half, brush, ey - sy + brush);
+          const sx = Math.min(x1, x2), ex = Math.max(x1, x2);
+          this.carveCorridorRect(sx - half, y2 - half, ex - sx + brush, brush);
+        }
+      }
+
+      generate() {
+        const rng = createRng(this.seed);
+        const targetRooms = 6 + Math.floor(rng() * 3); // 6 to 8 spacious rooms
+        const marginX = 5;
+        const marginTop = 5;
+        const marginBot = 5;
+        const roomStyles = [WALL_STYLE.PLAIN, WALL_STYLE.CRACKED, WALL_STYLE.MOSSY];
+
+        // Starting chamber: large enough for wide clearance, pillars & low wall preview
+        const startW = 12 + Math.floor(rng() * 4);
+        const startH = 9 + Math.floor(rng() * 3);
+        const startX = Math.floor((this.width - startW) * 0.42 + (rng() - 0.5) * 6);
+        const startY = Math.floor((this.height - startH) * 0.48 + (rng() - 0.5) * 4);
+        const startRoom = {
+          x: startX, y: startY, w: startW, h: startH,
+          cx: Math.floor(startX + startW / 2), cy: Math.floor(startY + startH / 2),
+          style: WALL_STYLE.PLAIN,
+          isStart: true,
+        };
+        this.rooms.push(startRoom);
+        this.carveRoomRect(startRoom.x, startRoom.y, startRoom.w, startRoom.h);
+
+        // Place remaining non-overlapping rooms (8x6 up to 18x12) with >= 4 tiles gap between rooms
+        for (let attempt = 0; attempt < 320 && this.rooms.length < targetRooms; attempt++) {
+          const w = 8 + Math.floor(rng() * 11); // 8..18
+          const h = 6 + Math.floor(rng() * 7);  // 6..12
+          const maxRx = this.width - marginX - w;
+          const maxRy = this.height - marginBot - h;
+          if (maxRx <= marginX || maxRy <= marginTop) continue;
+          const x = marginX + Math.floor(rng() * (maxRx - marginX + 1));
+          const y = marginTop + Math.floor(rng() * (maxRy - marginTop + 1));
+
+          let overlaps = false;
+          for (const r of this.rooms) {
+            if (x < r.x + r.w + 4 && x + w + 4 > r.x && y < r.y + r.h + 4 && y + h + 4 > r.y) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (!overlaps) {
+            const room = {
+              x, y, w, h,
+              cx: Math.floor(x + w / 2), cy: Math.floor(y + h / 2),
+              style: roomStyles[Math.floor(rng() * roomStyles.length)],
+              isStart: false,
+            };
+            this.rooms.push(room);
+            this.carveRoomRect(room.x, room.y, room.w, room.h);
+          }
+        }
+
+        // Connect all rooms via Prim's Minimum Spanning Tree
+        const connected = [this.rooms[0]];
+        const remaining = this.rooms.slice(1);
+        while (remaining.length > 0) {
+          let bestDist = Infinity;
+          let bestIdx = 0;
+          let bestParent = connected[0];
+          for (let i = 0; i < remaining.length; i++) {
+            const r = remaining[i];
+            for (const c of connected) {
+              const d = (r.cx - c.cx) ** 2 + (r.cy - c.cy) ** 2;
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+                bestParent = c;
+              }
+            }
+          }
+          const nextRoom = remaining.splice(bestIdx, 1)[0];
+          this.carveCorridor(bestParent.cx, bestParent.cy, nextRoom.cx, nextRoom.cy, rng);
+          connected.push(nextRoom);
+        }
+
+        // Add 1-2 extra loop corridors for branching routes
+        if (this.rooms.length >= 4) {
+          const loops = 1 + Math.floor(rng() * 2);
+          for (let l = 0; l < loops; l++) {
+            const a = this.rooms[Math.floor(rng() * this.rooms.length)];
+            const b = this.rooms[Math.floor(rng() * this.rooms.length)];
+            if (a !== b) {
+              this.carveCorridor(a.cx, a.cy, b.cx, b.cy, rng);
+            }
+          }
+        }
+
+        // Build 3-tile stone shell around floors and assign stone styles & heights
+        for (let y = 0; y < this.height; y++) {
+          for (let x = 0; x < this.width; x++) {
+            if (this.getTile(x, y) === TILE.FLOOR) continue;
+            let minChebyshev = 99;
+            let nearRoom = false;
+            let nearCorridor = false;
+
+            for (let dy = -3; dy <= 3; dy++) {
+              for (let dx = -3; dx <= 3; dx++) {
+                const nx = x + dx, ny = y + dy;
+                if (this.getTile(nx, ny) === TILE.FLOOR) {
+                  const dist = Math.max(Math.abs(dx), Math.abs(dy));
+                  if (dist < minChebyshev) minChebyshev = dist;
+                  if (dist <= 2) {
+                    const ni = this.idx(nx, ny);
+                    if (this.roomFloorMask[ni]) nearRoom = true;
+                    if (this.corridorMask[ni]) nearCorridor = true;
+                  }
+                }
+              }
+            }
+
+            if (minChebyshev <= 3) {
+              const i = this.idx(x, y);
+              this.tiles[i] = TILE.WALL;
+
+              if (nearRoom && nearCorridor) {
+                // Carved ornate entrance framing where corridors meet rooms
+                this.wallStyles[i] = WALL_STYLE.ORNATE;
+                this.heights[i] = WALL_HEIGHTS.ORNATE;
+              } else if (nearCorridor && !nearRoom) {
+                // Lower rough cave rock along corridors
+                this.wallStyles[i] = WALL_STYLE.ROUGH;
+                this.heights[i] = minChebyshev === 1 ? WALL_HEIGHTS.ROUGH : WALL_HEIGHTS.ROOM;
+              } else {
+                // Room walls inherit room stone style with deterministic moss/crack accents
+                const nearestRoom = this.findNearestRoom(x, y);
+                let style = nearestRoom ? nearestRoom.style : WALL_STYLE.PLAIN;
+                const hVal = hash2D(x, y, this.seed + 19);
+                if (style === WALL_STYLE.PLAIN && hVal > 0.82) style = WALL_STYLE.CRACKED;
+                else if (style === WALL_STYLE.PLAIN && hVal < 0.14) style = WALL_STYLE.MOSSY;
+                this.wallStyles[i] = style;
+                this.heights[i] = minChebyshev === 3 ? WALL_HEIGHTS.OUTER : WALL_HEIGHTS.ROOM;
+              }
+            }
+          }
+        }
+
+        // Decorate rooms with sparse round pillars & half-height low walls (>= 3 tiles clear of walls)
+        this.decorateStartRoom(startRoom);
+        for (let i = 1; i < this.rooms.length; i++) {
+          this.decorateRoom(this.rooms[i], rng, i);
+        }
+
+        // Guarantee spawn tile and surrounding 3x3 are open floor
+        const sx = startRoom.cx;
+        const sy = startRoom.cy;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const idx = this.idx(sx + dx, sy + dy);
+            this.tiles[idx] = TILE.FLOOR;
+            this.heights[idx] = 0;
+            this.wallStyles[idx] = 0;
+          }
+        }
+        this.spawn = { x: sx + 0.5, y: sy + 0.5 };
+
+        this.ensureConnectivityAndStats();
+        this.placeWallTorches(rng);
+      }
+
+      findNearestRoom(x, y) {
+        let best = null;
+        let bestD = Infinity;
+        for (const r of this.rooms) {
+          const cx = clamp(x, r.x, r.x + r.w - 1);
+          const cy = clamp(y, r.y, r.y + r.h - 1);
+          const d = (x - cx) ** 2 + (y - cy) ** 2;
+          if (d < bestD) {
+            bestD = d;
+            best = r;
+          }
+        }
+        return best;
+      }
+
+      hasFloorClearance(cx, cy, radius) {
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            if (this.getTile(cx + dx, cy + dy) !== TILE.FLOOR) return false;
+          }
+        }
+        return true;
+      }
+
+      setWall(x, y, height, style = WALL_STYLE.PLAIN) {
+        if (!this.inBounds(x, y)) return;
+        const i = this.idx(x, y);
+        this.tiles[i] = TILE.WALL;
+        this.heights[i] = height;
+        this.wallStyles[i] = style;
+      }
+
+      decorateStartRoom(room) {
+        // Place sparse round stone pillars at >= 3 tiles from all room walls
+        const candidates = [
+          [room.x + 3, room.y + 3],
+          [room.x + room.w - 4, room.y + 3],
+        ];
+        const valid = candidates.filter(([px, py]) =>
+          px >= room.x + 3 && px <= room.x + room.w - 4 &&
+          py >= room.y + 3 && py <= room.y + room.h - 4 &&
+          Math.abs(px - room.cx) >= 2 &&
+          this.hasFloorClearance(px, py, 3)
+        );
+        for (const [px, py] of valid) {
+          this.setWall(px, py, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+        }
+      }
+
+      decorateRoom(room, rng, roomIndex) {
+        // Sparse regular pillars only in big rooms (>= 11x8), always >= 3 tiles clear of walls
+        if (room.w >= 11 && room.h >= 8) {
+          const pts = [];
+          const leftX = room.x + 3;
+          const rightX = room.x + room.w - 4;
+          const topY = room.y + 3;
+          const botY = room.y + room.h - 4;
+
+          if (rightX - leftX >= 4) {
+            pts.push([leftX, topY], [rightX, topY]);
+            if (botY - topY >= 4) {
+              pts.push([leftX, botY], [rightX, botY]);
+            }
+          }
+          const verified = pts.filter(([px, py]) => this.hasFloorClearance(px, py, 3));
+          for (const [px, py] of verified) {
+            this.setWall(px, py, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+          }
+        }
+
+        // Half-height low wall segment with >= 3-tile-wide doorway gap in very large rooms without pillars
+        if (roomIndex % 2 === 1 && room.w >= 13 && room.h >= 9 && rng() < 0.65) {
+          const ly = room.cy;
+          const doorHalf = 1; // >= 3-tile wide gap (doorX-1, doorX, doorX+1)
+          const doorX = room.cx;
+          const minX = room.x + 3;
+          const maxX = room.x + room.w - 4;
+          const placements = [];
+          for (let lx = minX; lx <= maxX; lx++) {
+            if (Math.abs(lx - doorX) > doorHalf && this.hasFloorClearance(lx, ly, 3)) {
+              placements.push(lx);
+            }
+          }
+          for (const lx of placements) {
+            this.setWall(lx, ly, WALL_HEIGHTS.LOW, WALL_STYLE.LOW);
+          }
+        }
+      }
+
+      placeWallTorches(rng) {
+        // Collect candidate north-wall faces inside rooms (wall at (x,y) with floor at (x,y+1) and h >= 2)
+        const candidates = [];
+        for (const room of this.rooms) {
+          const wy = room.y - 1;
+          if (wy < 1) continue;
+          for (let wx = room.x + 1; wx < room.x + room.w - 1; wx++) {
+            const i = this.idx(wx, wy);
+            if (
+              this.tiles[i] === TILE.WALL &&
+              this.heights[i] >= 2 &&
+              this.getTile(wx, wy + 1) === TILE.FLOOR &&
+              this.wallStyles[i] !== WALL_STYLE.ROUGH
+            ) {
+              const isOrnate = this.wallStyles[i] === WALL_STYLE.ORNATE;
+              const isCenter = Math.abs(wx - room.cx) <= 1;
+              candidates.push({ x: wx, y: wy, priority: (room.isStart ? 3 : 0) + (isOrnate ? 2 : 0) + (isCenter ? 1 : 0) + rng() * 0.5 });
+            }
+          }
+        }
+
+        candidates.sort((a, b) => b.priority - a.priority);
+        for (const c of candidates) {
+          if (this.torches.length >= 14) break;
+          let tooClose = false;
+          for (const t of this.torches) {
+            if (Math.hypot(t.x - c.x, t.y - c.y) < 6) {
+              tooClose = true;
+              break;
+            }
+          }
+          if (!tooClose) {
+            const torch = { x: c.x, y: c.y, phase: rng() * Math.PI * 2 };
+            this.torches.push(torch);
+            this.torchLookup.set(this.idx(c.x, c.y), torch);
+          }
+        }
+      }
+
+      ensureConnectivityAndStats() {
+        const size = this.width * this.height;
+        const startX = Math.floor(this.spawn.x);
+        const startY = Math.floor(this.spawn.y);
+        const visited = new Uint8Array(size);
+        const queue = [startY * this.width + startX];
+        visited[queue[0]] = 1;
+
+        let head = 0;
+        while (head < queue.length) {
+          const cur = queue[head++];
+          const cx = cur % this.width;
+          const cy = (cur / this.width) | 0;
+          const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+          for (const [dx, dy] of dirs) {
+            const nx = cx + dx, ny = cy + dy;
+            if (!this.inBounds(nx, ny)) continue;
+            const ni = ny * this.width + nx;
+            if (!visited[ni] && this.tiles[ni] === TILE.FLOOR) {
+              visited[ni] = 1;
+              queue.push(ni);
+            }
+          }
+        }
+
+        this.walkableCount = 0;
+        for (let i = 0; i < size; i++) {
+          if (this.tiles[i] === TILE.FLOOR) {
+            if (!visited[i]) {
+              this.tiles[i] = TILE.WALL;
+              this.heights[i] = WALL_HEIGHTS.ROOM;
+              this.wallStyles[i] = WALL_STYLE.PLAIN;
+            } else {
+              this.walkableCount++;
+              const x = i % this.width;
+              const y = (i / this.width) | 0;
+              this.floorVariant[i] = Math.floor(hash2D(x, y, this.seed + 99) * 100);
+            }
+          }
+        }
+      }
+
+      updateFogOfWar(px, py, force = false) {
+        if (!force && Math.hypot(px - this.lastFogX, py - this.lastFogY) < 0.04) {
+          return;
+        }
+        this.lastFogX = px;
+        this.lastFogY = py;
+
+        const minX = Math.max(0, Math.floor(px - LIGHT_RADIUS - 1));
+        const maxX = Math.min(this.width - 1, Math.ceil(px + LIGHT_RADIUS + 1));
+        const minY = Math.max(0, Math.floor(py - LIGHT_RADIUS - 1));
+        const maxY = Math.min(this.height - 1, Math.ceil(py + LIGHT_RADIUS + 1));
+
+        // Decay current dynamic visibility inside active window, keep explored memory
+        for (let y = 0; y < this.height; y++) {
+          for (let x = 0; x < this.width; x++) {
+            const i = y * this.width + x;
+            if (this.explored[i]) {
+              this.visibility[i] = 0.22;
+            } else {
+              this.visibility[i] = 0;
+            }
+          }
+        }
+
+        for (let y = minY; y <= maxY; y++) {
+          for (let x = minX; x <= maxX; x++) {
+            const dx = (x + 0.5) - px;
+            const dy = (y + 0.5) - py;
+            const dist = Math.hypot(dx, dy);
+            if (dist > LIGHT_RADIUS) continue;
+
+            if (this.hasLineOfSight(px, py, x + 0.5, y + 0.5)) {
+              const falloff = clamp(1 - (dist / LIGHT_RADIUS) ** 1.65, 0.24, 1.0);
+              const i = y * this.width + x;
+              if (!this.explored[i]) {
+                this.explored[i] = 1;
+                if (this.tiles[i] === TILE.FLOOR) {
+                  this.exploredWalkableCount++;
+                }
+              }
+              if (falloff > this.visibility[i]) {
+                this.visibility[i] = falloff;
+              }
+            }
+          }
+        }
+
+        // Propagate light across thick wall shells (2 passes) so full #=#=#= wall tops illuminate
+        // without leaking into hidden floor rooms beyond the walls.
+        const snapshot = this.visSnapshot;
+        for (let pass = 0; pass < 2; pass++) {
+          snapshot.set(this.visibility);
+          for (let y = Math.max(0, minY - 2); y <= Math.min(this.height - 1, maxY + 2); y++) {
+            for (let x = Math.max(0, minX - 2); x <= Math.min(this.width - 1, maxX + 2); x++) {
+              const i = y * this.width + x;
+              if (this.tiles[i] !== TILE.WALL) continue;
+              let bestNeighbor = 0;
+              for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                  if (dx === 0 && dy === 0) continue;
+                  const nx = x + dx, ny = y + dy;
+                  if (!this.inBounds(nx, ny)) continue;
+                  const ni = ny * this.width + nx;
+                  if (this.tiles[ni] !== TILE.VOID && snapshot[ni] > bestNeighbor) {
+                    bestNeighbor = snapshot[ni];
+                  }
+                }
+              }
+              if (bestNeighbor > 0.24) {
+                const propagated = Math.max(0.24, bestNeighbor * 0.88);
+                this.explored[i] = 1;
+                if (propagated > this.visibility[i]) {
+                  this.visibility[i] = propagated;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      hasLineOfSight(x0, y0, x1, y1) {
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const dist = Math.hypot(dx, dy);
+        const steps = Math.ceil(dist * 3);
+        if (steps <= 1) return true;
+        const targetTileX = Math.floor(x1);
+        const targetTileY = Math.floor(y1);
+
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          const sx = Math.floor(x0 + dx * t);
+          const sy = Math.floor(y0 + dy * t);
+          if (sx === targetTileX && sy === targetTileY) return true;
+          const tile = this.getTile(sx, sy);
+          if (tile === TILE.WALL) {
+            // Low walls (height 1) allow line of sight over them! Tall walls block sight.
+            if (this.getHeight(sx, sy) >= 2) return false;
+          } else if (tile === TILE.VOID) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      getExploredPercent() {
+        if (this.walkableCount === 0) return 0;
+        return Math.min(100, Math.round((this.exploredWalkableCount / this.walkableCount) * 100));
+      }
+    }
+
+    // =========================================================================
+    // 4. PLAYER CONTROLLER & CONTINUOUS COLLISION WITH WALL SLIDING
+    // =========================================================================
+    class Player {
+      constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.radius = PLAYER_RADIUS;
+        this.speed = PLAYER_SPEED;
+        this.vx = 0;
+        this.vy = 0;
+        this.walkPhase = 0;
+      }
+
+      update(dt, inputVec, map) {
+        let ix = inputVec.x;
+        let iy = inputVec.y;
+        const mag = Math.hypot(ix, iy);
+        if (mag > 0) {
+          ix /= mag;
+          iy /= mag;
+        }
+        this.vx = ix * this.speed;
+        this.vy = iy * this.speed;
+
+        if (mag > 0) {
+          this.walkPhase += dt * 9;
+        }
+
+        // Sub-step movement so high dt never tunnels
+        const steps = Math.max(1, Math.ceil((Math.hypot(this.vx, this.vy) * dt) / 0.15));
+        const subDt = dt / steps;
+        for (let s = 0; s < steps; s++) {
+          this.x += this.vx * subDt;
+          this.resolveCollisions(map);
+          this.y += this.vy * subDt;
+          this.resolveCollisions(map);
+        }
+      }
+
+      resolveCollisions(map) {
+        const minTx = Math.floor(this.x - this.radius - 1);
+        const maxTx = Math.floor(this.x + this.radius + 1);
+        const minTy = Math.floor(this.y - this.radius - 1);
+        const maxTy = Math.floor(this.y + this.radius + 1);
+
+        for (let ty = minTy; ty <= maxTy; ty++) {
+          for (let tx = minTx; tx <= maxTx; tx++) {
+            if (!map.isSolid(tx, ty)) continue;
+            const closestX = clamp(this.x, tx, tx + 1);
+            const closestY = clamp(this.y, ty, ty + 1);
+            const dx = this.x - closestX;
+            const dy = this.y - closestY;
+            const distSq = dx * dx + dy * dy;
+
+            if (distSq < this.radius * this.radius) {
+              if (distSq > 1e-8) {
+                const dist = Math.sqrt(distSq);
+                const overlap = this.radius - dist;
+                this.x += (dx / dist) * overlap;
+                this.y += (dy / dist) * overlap;
+              } else {
+                // Center inside AABB edge case: push out along shallowest axis
+                const leftPen = this.x - tx;
+                const rightPen = tx + 1 - this.x;
+                const topPen = this.y - ty;
+                const botPen = ty + 1 - this.y;
+                const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+                if (minPen === leftPen) this.x = tx - this.radius;
+                else if (minPen === rightPen) this.x = tx + 1 + this.radius;
+                else if (minPen === topPen) this.y = ty - this.radius;
+                else this.y = ty + 1 + this.radius;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 5. INPUT MANAGER
+    // =========================================================================
+    class InputManager {
+      constructor() {
+        this.held = new Set();
+        this.onEscape = null;
+        this.onRegen = null;
+        this.onStart = null;
+        this.bindEvents();
+      }
+
+      bindEvents() {
+        window.addEventListener('keydown', (e) => {
+          const tag = document.activeElement && document.activeElement.tagName;
+          const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            if (this.onEscape) this.onEscape();
+            return;
+          }
+
+          if (typing) return;
+
+          const state = document.body.dataset.state;
+          if (state === 'title' && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            if (this.onStart) this.onStart();
+            return;
+          }
+
+          if (e.key === 'r' || e.key === 'R') {
+            if (state === 'playing' || state === 'paused') {
+              e.preventDefault();
+              if (this.onRegen) this.onRegen();
+              return;
+            }
+          }
+
+          const code = e.code;
+          if (
+            code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' ||
+            code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight'
+          ) {
+            if (state === 'playing') {
+              e.preventDefault();
+            }
+            this.held.add(code);
+          }
+        });
+
+        window.addEventListener('keyup', (e) => {
+          this.held.delete(e.code);
+        });
+
+        window.addEventListener('blur', () => {
+          this.held.clear();
+        });
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) this.held.clear();
+        });
+      }
+
+      clear() {
+        this.held.clear();
+      }
+
+      getMoveVector() {
+        let x = 0;
+        let y = 0;
+        if (this.held.has('KeyA') || this.held.has('ArrowLeft')) x -= 1;
+        if (this.held.has('KeyD') || this.held.has('ArrowRight')) x += 1;
+        if (this.held.has('KeyW') || this.held.has('ArrowUp')) y -= 1;
+        if (this.held.has('KeyS') || this.held.has('ArrowDown')) y += 1;
+        return { x, y };
+      }
+    }
+
+    // =========================================================================
+    // 6. GLYPH SPRITE CACHE & 2.5D ASCII RENDERER
+    // =========================================================================
+    class GlyphCache {
+      constructor(cellW, cellH) {
+        this.cellW = cellW;
+        this.cellH = cellH;
+        this.pad = 4;
+        this.dpr = 1;
+        this.sprites = new Map();
+      }
+
+      setDpr(dpr) {
+        if (this.dpr !== dpr) {
+          this.dpr = dpr;
+          this.sprites.clear();
+        }
+      }
+
+      getSprite(char, color, alpha = 1, glow = 0, opaque = false) {
+        const qAlpha = Math.round(alpha * 20) / 20;
+        const key = `${char}|${color}|${qAlpha}|${glow}|${opaque ? 1 : 0}`;
+        let sprite = this.sprites.get(key);
+        if (sprite) return sprite;
+
+        const c = document.createElement('canvas');
+        const sw = this.cellW + this.pad * 2;
+        const sh = this.cellH + this.pad * 2;
+        c.width = Math.ceil(sw * this.dpr);
+        c.height = Math.ceil(sh * this.dpr);
+
+        const gctx = c.getContext('2d');
+        gctx.scale(this.dpr, this.dpr);
+
+        if (opaque) {
+          gctx.fillStyle = PALETTE.bg;
+          gctx.fillRect(this.pad, this.pad, this.cellW, this.cellH);
+        }
+
+        gctx.font = `700 ${this.cellH - 2}px ${FONT_STACK}`;
+        gctx.textAlign = 'center';
+        gctx.textBaseline = 'middle';
+        gctx.globalAlpha = qAlpha;
+
+        if (glow > 0) {
+          // Pre-bake subtle chromatic fringe + neon shadow bloom once per cached sprite
+          gctx.save();
+          gctx.globalAlpha = qAlpha * 0.28;
+          gctx.fillStyle = '#ff4b3e';
+          gctx.fillText(char, this.pad + this.cellW * 0.5 + 0.9, this.pad + this.cellH * 0.54);
+          gctx.fillStyle = '#38d9ff';
+          gctx.fillText(char, this.pad + this.cellW * 0.5 - 0.9, this.pad + this.cellH * 0.54);
+          gctx.restore();
+
+          gctx.shadowColor = color;
+          gctx.shadowBlur = glow;
+        }
+
+        gctx.fillStyle = color;
+        gctx.fillText(char, this.pad + this.cellW * 0.5, this.pad + this.cellH * 0.54);
+
+        this.sprites.set(key, c);
+        return c;
+      }
+    }
+
+    class AsciiRenderer {
+      constructor(canvas) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext('2d', { alpha: false });
+        this.glyphCache = new GlyphCache(CELL_W, CELL_H);
+
+        this.viewW = 1280;
+        this.viewH = 720;
+        this.dpr = 1;
+        this.crtEnabled = true;
+        this.reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        this.resize();
+      }
+
+      resize() {
+        this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.viewW = window.innerWidth;
+        this.viewH = window.innerHeight;
+
+        this.canvas.width = Math.max(1, Math.floor(this.viewW * this.dpr));
+        this.canvas.height = Math.max(1, Math.floor(this.viewH * this.dpr));
+        this.glyphCache.setDpr(this.dpr);
+
+        // Pre-bake repeating purple void noise tile for single-draw background
+        this.bakeVoidPattern();
+      }
+
+      bakeVoidPattern() {
+        const cols = VOID_NOISE_STR.length;
+        const rows = 16;
+        const c = document.createElement('canvas');
+        c.width = cols * CELL_W;
+        c.height = rows * CELL_H;
+        const vctx = c.getContext('2d');
+        vctx.font = `700 ${CELL_H - 2}px ${FONT_STACK}`;
+        vctx.textAlign = 'center';
+        vctx.textBaseline = 'middle';
+        vctx.fillStyle = PALETTE.voidPurple;
+
+        for (let ty = 0; ty < rows; ty++) {
+          for (let tx = 0; tx < cols; tx++) {
+            const n = hash2D(tx, ty, 404);
+            if (n < 0.16) continue;
+            const ch = VOID_NOISE_STR[(tx + ty * 3) % cols];
+            vctx.globalAlpha = 0.055 + n * 0.075;
+            vctx.fillText(ch, tx * CELL_W + CELL_W * 0.5, ty * CELL_H + CELL_H * 0.54);
+          }
+        }
+        this.voidPattern = this.ctx.createPattern(c, 'repeat');
+      }
+
+      drawCell(char, color, alpha, screenX, screenY, glow = 0, opaque = false) {
+        if (screenX + CELL_W < 0 || screenY + CELL_H < 0 || screenX > this.viewW || screenY > this.viewH) return;
+        const pad = this.glyphCache.pad;
+        const sprite = this.glyphCache.getSprite(char, color, alpha, glow, opaque);
+        this.ctx.drawImage(
+          sprite,
+          Math.round(screenX - pad),
+          Math.round(screenY - pad),
+          CELL_W + pad * 2,
+          CELL_H + pad * 2
+        );
+      }
+
+      quantizeBrightness(vis) {
+        if (vis <= 0.01) return 0;
+        return Math.max(0.22, Math.round(vis * 6) / 6);
+      }
+
+      getTorchWarmth(gx, gy, visibleTorches, time) {
+        let best = 0;
+        for (let i = 0; i < visibleTorches.length; i++) {
+          const t = visibleTorches[i];
+          const d = Math.hypot(gx - t.x, gy - t.y);
+          if (d > TORCH_RADIUS) continue;
+          const flicker = this.reducedMotion ? 0.92 : (0.86 + 0.14 * Math.sin(time * 7.5 + t.phase));
+          const contrib = (1 - d / TORCH_RADIUS) * flicker;
+          if (contrib > best) best = contrib;
+        }
+        // Quantize to 4 discrete warmth steps so GlyphCache sprite count stays bounded
+        return Math.round(clamp(best, 0, 1) * 3) / 3;
+      }
+
+      render(map, player, camX, camY, time) {
+        const ctx = this.ctx;
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+        // Pure black clear
+        ctx.fillStyle = PALETTE.bg;
+        ctx.fillRect(0, 0, this.viewW, this.viewH);
+
+        const offsetX = this.viewW * 0.5 - camX * CELL_W;
+        const offsetY = this.viewH * 0.5 - camY * CELL_H;
+
+        const minGx = Math.floor(-offsetX / CELL_W) - 1;
+        const maxGx = Math.ceil((this.viewW - offsetX) / CELL_W) + 1;
+        const minGy = Math.floor(-offsetY / CELL_H) - 1;
+        const maxGy = Math.ceil((this.viewH - offsetY) / CELL_H) + WALL_HEIGHTS.MAX + 1;
+
+        // Collect visible torches inside viewport for warm radius tinting
+        const visibleTorches = [];
+        for (let i = 0; i < map.torches.length; i++) {
+          const t = map.torches[i];
+          if (t.x + TORCH_RADIUS < minGx || t.x - TORCH_RADIUS > maxGx || t.y + TORCH_RADIUS < minGy || t.y - TORCH_RADIUS > maxGy) continue;
+          if (map.visibility[map.idx(t.x, t.y)] > 0.15) {
+            visibleTorches.push(t);
+          }
+        }
+
+        // 1. Background dim purple scrolling text noise outside playable dungeon
+        const scrollPx = this.reducedMotion ? 0 : Math.floor(time * 18);
+        if (this.voidPattern) {
+          ctx.save();
+          ctx.translate(offsetX - scrollPx, offsetY);
+          ctx.fillStyle = this.voidPattern;
+          ctx.fillRect(-offsetX + scrollPx, -offsetY, this.viewW, this.viewH);
+          ctx.restore();
+        }
+
+        // Mask non-void dungeon tiles to pure black using collapsed horizontal spans
+        ctx.fillStyle = PALETTE.bg;
+        ctx.beginPath();
+        const spanMinX = Math.max(0, minGx);
+        const spanMaxX = Math.min(map.width - 1, maxGx);
+        for (let gy = Math.max(0, minGy); gy <= Math.min(map.height - 1, maxGy - WALL_HEIGHTS.MAX); gy++) {
+          const sy = Math.round(offsetY + gy * CELL_H);
+          let runStart = -1;
+          for (let gx = spanMinX; gx <= spanMaxX; gx++) {
+            const isVoid = map.tiles[gy * map.width + gx] === TILE.VOID;
+            if (!isVoid && runStart === -1) {
+              runStart = gx;
+            } else if (isVoid && runStart !== -1) {
+              ctx.rect(Math.round(offsetX + runStart * CELL_W), sy, (gx - runStart) * CELL_W, CELL_H);
+              runStart = -1;
+            }
+          }
+          if (runStart !== -1) {
+            ctx.rect(Math.round(offsetX + runStart * CELL_W), sy, (spanMaxX + 1 - runStart) * CELL_W, CELL_H);
+          }
+        }
+        ctx.fill();
+
+        const playerRow = Math.floor(player.y);
+
+        // 2. Row-by-row 2.5D sorted pass (Floor -> Row Entities -> Walls with faces + tops)
+        for (let gy = minGy; gy <= maxGy; gy++) {
+          // 2a. Cool stone floor glyphs (cracks, rubble, puddles)
+          if (gy >= 0 && gy < map.height) {
+            for (let gx = Math.max(0, minGx); gx <= Math.min(map.width - 1, maxGx); gx++) {
+              const idx = gy * map.width + gx;
+              if (map.tiles[idx] !== TILE.FLOOR) continue;
+              const vis = map.visibility[idx];
+              if (vis <= 0.01) continue;
+
+              const qVis = this.quantizeBrightness(vis);
+              const warmth = this.getTorchWarmth(gx, gy, visibleTorches, time);
+              const v = map.floorVariant[idx];
+              let ch = '.';
+              let baseCol = PALETTE.floorStone;
+
+              if (v >= 96) {
+                ch = '~';
+                baseCol = PALETTE.floorPuddle; // Puddle
+              } else if (v >= 91) {
+                ch = v % 2 === 0 ? '/' : '\\';
+                baseCol = PALETTE.floorSlate; // Floor crack
+              } else if (v >= 86) {
+                ch = '*';
+                baseCol = PALETTE.floorSlate; // Rubble
+              } else if (v >= 78) {
+                ch = ':';
+                baseCol = PALETTE.floorPurple;
+              } else if (v >= 66) {
+                ch = "'";
+                baseCol = PALETTE.floorSlate;
+              } else if (v >= 52) {
+                ch = ',';
+                baseCol = PALETTE.floorStone;
+              } else if (v >= 30) {
+                baseCol = PALETTE.floorPurple;
+              }
+
+              const northWall = map.getTile(gx, gy - 1) === TILE.WALL ? 0.72 : 1.0;
+              const color = shadeColor(baseCol, qVis * northWall, warmth);
+              this.drawCell(ch, color, 1, offsetX + gx * CELL_W, offsetY + gy * CELL_H);
+            }
+          }
+
+          // 2b. Player & entities standing in row gy
+          if (gy === playerRow) {
+            this.drawPlayer(player, offsetX, offsetY, time);
+          }
+
+          // 2c. Cold stone walls rooted at row gy (fade to ~58% opacity when player is directly behind them)
+          if (gy >= 0 && gy < map.height) {
+            for (let gx = Math.max(0, minGx); gx <= Math.min(map.width - 1, maxGx); gx++) {
+              const idx = gy * map.width + gx;
+              if (map.tiles[idx] !== TILE.WALL) continue;
+
+              const vis = map.visibility[idx];
+              if (vis <= 0.01) continue;
+
+              const h = map.heights[idx];
+              const style = map.wallStyles[idx];
+              const qVis = this.quantizeBrightness(vis);
+              const warmth = this.getTorchWarmth(gx, gy, visibleTorches, time);
+              const sx = offsetX + gx * CELL_W;
+
+              // Occlusion fade if player is directly behind this wall
+              const playerBehind =
+                player.y < gy + 0.12 &&
+                player.y >= gy - h - 0.6 &&
+                Math.abs(player.x - (gx + 0.5)) <= 1.45;
+              const prevAlpha = ctx.globalAlpha;
+              if (playerBehind) ctx.globalAlpha = 0.58;
+
+              const hN = map.getHeight(gx, gy - 1);
+              const hS = map.getHeight(gx, gy + 1);
+              const hW = map.getHeight(gx - 1, gy);
+              const hE = map.getHeight(gx + 1, gy);
+
+              // Draw south-facing vertical stone wall FACE
+              if (h > hS) {
+                const isSideCorner = hW < h || hE < h;
+                const faceTopHex = style === WALL_STYLE.ROUGH ? PALETTE.roughFaceTop : PALETTE.wallFaceTop;
+                const faceBotHex = style === WALL_STYLE.ROUGH ? PALETTE.roughFaceBot : PALETTE.wallFaceBot;
+
+                for (let step = 1; step <= h; step++) {
+                  const faceGy = gy - h + step;
+                  const t = h === 1 ? 0.25 : (step - 1) / (h - 1);
+
+                  let baseFaceColor;
+                  if (style === WALL_STYLE.ROUGH) {
+                    baseFaceColor = lerpColorHex(faceTopHex, faceBotHex, t);
+                  } else {
+                    baseFaceColor = t < 0.5
+                      ? lerpColorHex(faceTopHex, PALETTE.wallFaceMid, t * 2)
+                      : lerpColorHex(PALETTE.wallFaceMid, faceBotHex, (t - 0.5) * 2);
+                  }
+
+                  const styleBright = style === WALL_STYLE.CRACKED ? 0.84 : style === WALL_STYLE.ORNATE ? 1.15 : 1.0;
+                  let col = shadeRgb(baseFaceColor, qVis * styleBright, warmth);
+                  let faceChar = '|';
+                  const fh = hash2D(gx, step + gy * 13, map.seed);
+
+                  if (style === WALL_STYLE.PILLAR) {
+                    // Round stone column shaft + clearly legible stone plinth base
+                    if (step === h) {
+                      faceChar = '=';
+                      col = shadeColor(PALETTE.wallFaceMid, qVis * 1.18, warmth);
+                    } else if (step === 1) {
+                      faceChar = 'I';
+                      col = shadeColor(PALETTE.wallFaceTop, qVis * 1.05, warmth);
+                    } else {
+                      faceChar = ':';
+                      col = shadeColor(PALETTE.wallFaceTop, qVis * 0.92, warmth);
+                    }
+                  } else if (style === WALL_STYLE.ORNATE) {
+                    // Carved stone patterns [=] / +-+
+                    const mod = ((gx % 3) + 3) % 3;
+                    if (step === 1) {
+                      faceChar = mod === 0 ? '[' : mod === 1 ? '=' : ']';
+                    } else if (step === 2) {
+                      faceChar = mod === 1 ? '-' : '+';
+                    } else {
+                      faceChar = '|';
+                    }
+                  } else if (style === WALL_STYLE.MOSSY && t >= 0.5 && fh < 0.45) {
+                    // Mossy dark green flecks on lower part of face
+                    faceChar = fh < 0.16 ? ',' : fh < 0.32 ? '%' : "'";
+                    col = shadeColor(PALETTE.mossGreen, qVis * 1.15, warmth * 0.4);
+                  } else if (style === WALL_STYLE.CRACKED && fh < 0.38) {
+                    faceChar = fh < 0.13 ? '/' : fh < 0.26 ? '\\' : ';';
+                  } else if (style === WALL_STYLE.ROUGH) {
+                    faceChar = fh < 0.25 ? '%' : fh < 0.5 ? '&' : fh < 0.75 ? ':' : ';';
+                  } else if (!isSideCorner) {
+                    if (t > 0.74) faceChar = fh < 0.5 ? ';' : ':';
+                    else if (fh < 0.22) faceChar = '!';
+                    else if (fh < 0.44) faceChar = 'I';
+                    else if (fh < 0.7) faceChar = ':';
+                  }
+
+                  this.drawCell(faceChar, col, 1, sx, offsetY + faceGy * CELL_H, 0, true);
+                }
+
+                // Draw flickering wall torch if mounted here
+                const torch = map.torchLookup.get(idx);
+                if (torch) {
+                  const torchGy = gy - Math.max(1, Math.floor(h * 0.55));
+                  const tp = this.reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(time * 9.0 + torch.phase));
+                  const tChar = tp > 0.65 ? '^' : tp > 0.3 ? '*' : 'i';
+                  const tCol = lerpColorHex(PALETTE.torchWarm, PALETTE.torchBright, Math.round(tp * 3) / 3);
+                  this.drawCell(tChar, tCol, 1, sx, offsetY + torchGy * CELL_H, 8, true);
+                }
+              }
+
+              // Draw wall TOP displaced upward by h rows
+              const topGy = gy - h;
+              const edgeN = hN < h;
+              const edgeS = hS < h;
+              const edgeW = hW < h;
+              const edgeE = hE < h;
+
+              const hNW = map.getHeight(gx - 1, gy - 1);
+              const hNE = map.getHeight(gx + 1, gy - 1);
+              const hSW = map.getHeight(gx - 1, gy + 1);
+              const hSE = map.getHeight(gx + 1, gy + 1);
+              const innerCorner = (!edgeN && !edgeS && !edgeW && !edgeE) &&
+                (hNW < h || hNE < h || hSW < h || hSE < h);
+
+              let topChar = '#';
+              let topColor = PALETTE.wallTopBright;
+              let topGlow = 0;
+
+              const rimHex = style === WALL_STYLE.ORNATE ? PALETTE.wallRimOrnate : PALETTE.wallRim;
+
+              if (style === WALL_STYLE.PILLAR) {
+                // Round stone column capital
+                topChar = 'O';
+                topColor = shadeColor(PALETTE.wallRimOrnate, qVis, warmth);
+                topGlow = vis > 0.35 ? 3 : 0;
+              } else if ((edgeN || edgeS) && (edgeW || edgeE) || innerCorner) {
+                topChar = '+';
+                topColor = shadeColor(rimHex, qVis, warmth);
+                topGlow = vis > 0.4 ? 3 : 0;
+              } else if (edgeS || edgeN) {
+                topChar = '=';
+                topColor = shadeColor(rimHex, qVis, warmth);
+                topGlow = vis > 0.4 ? 3 : 0;
+              } else if (edgeW || edgeE) {
+                topChar = '|';
+                topColor = shadeColor(rimHex, qVis, warmth);
+                topGlow = vis > 0.4 ? 3 : 0;
+              } else {
+                const th = hash2D(gx, gy, map.seed + 31);
+                if (style === WALL_STYLE.ROUGH) {
+                  topChar = th < 0.25 ? '%' : th < 0.5 ? '&' : th < 0.75 ? '@' : '~';
+                  topColor = shadeColor(th > 0.5 ? PALETTE.roughTopBright : PALETTE.roughTopDim, qVis, warmth);
+                } else if (style === WALL_STYLE.MOSSY && th < 0.28) {
+                  topChar = th < 0.1 ? ',' : th < 0.2 ? '%' : "'";
+                  topColor = shadeColor(PALETTE.mossBright, qVis, warmth * 0.4);
+                } else if (style === WALL_STYLE.CRACKED && th > 0.82) {
+                  topChar = th > 0.91 ? '/' : '\\';
+                  topColor = shadeColor(PALETTE.wallTopDim, qVis * 0.85, warmth);
+                } else if ((gx + gy) % 2 === 0) {
+                  topChar = th > 0.92 ? '%' : th > 0.86 ? '&' : '#';
+                  topColor = shadeColor(PALETTE.wallTopBright, qVis, warmth);
+                } else {
+                  topChar = th > 0.94 ? '@' : '=';
+                  topColor = shadeColor(PALETTE.wallTopDim, qVis, warmth);
+                }
+              }
+
+              this.drawCell(topChar, topColor, 1, sx, offsetY + topGy * CELL_H, topGlow, true);
+              if (playerBehind) ctx.globalAlpha = prevAlpha;
+            }
+          }
+        }
+      }
+
+      drawPlayer(player, offsetX, offsetY, time) {
+        const pulse = this.reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(time * 5.2));
+        const bob = this.reducedMotion ? 0 : Math.sin(player.walkPhase) * 1.4;
+        const px = offsetX + (player.x - 0.5) * CELL_W;
+        const py = offsetY + (player.y - 0.5) * CELL_H;
+
+        // Small ASCII shadow glyph beneath player
+        this.drawCell('_', PALETTE.playerShadow, 0.85, px, py + 4);
+
+        // Pulsing green/white core '@' with pre-baked soft neon glow
+        const coreColor = lerpColorHex(PALETTE.playerCore, PALETTE.playerBright, Math.round(pulse * 4) / 4 * 0.65);
+        this.drawCell('@', coreColor, 1, px, py - 2 + bob, 9);
+      }
+    }
+
+    // =========================================================================
+    // 7. GAME SHELL, HUD & STATE MACHINE
+    // =========================================================================
+    class GameApp {
+      constructor() {
+        this.canvas = document.getElementById('game-canvas');
+        this.hudExploredEl = document.getElementById('hud-explored-val');
+        this.hudSeedEl = document.getElementById('hud-seed-val');
+        this.menuSeedEl = document.getElementById('menu-seed-val');
+        this.menuExploredEl = document.getElementById('menu-explored-val');
+        this.seedInput = document.getElementById('seed-input');
+        this.crtBtn = document.getElementById('btn-toggle-crt');
+
+        this.renderer = new AsciiRenderer(this.canvas);
+        this.input = new InputManager();
+
+        this.lastExploredPct = -1;
+        this.state = 'title';
+        this.camX = 0;
+        this.camY = 0;
+        this.time = 0;
+        this.lastTs = 0;
+
+        this.initSeed(this.randomSeed());
+        this.bindUi();
+
+        // Support ?autostart=1 for automated testing
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('autostart') === '1') {
+          this.setState('playing');
+        } else {
+          this.setState('title');
+        }
+
+        window.addEventListener('resize', () => this.renderer.resize());
+        requestAnimationFrame((ts) => this.loop(ts));
+      }
+
+      randomSeed() {
+        return Math.floor(10000 + Math.random() * 89999);
+      }
+
+      initSeed(seed) {
+        const cleanSeed = (Number(seed) >>> 0) || this.randomSeed();
+        this.map = new DungeonMap(MAP_W, MAP_H, cleanSeed);
+        this.player = new Player(this.map.spawn.x, this.map.spawn.y);
+        this.camX = this.player.x;
+        this.camY = this.player.y;
+        this.map.updateFogOfWar(this.player.x, this.player.y);
+
+        this.hudSeedEl.textContent = String(this.map.seed);
+        this.menuSeedEl.textContent = String(this.map.seed);
+        this.seedInput.value = String(this.map.seed);
+        this.lastExploredPct = -1;
+        this.syncExploredHud();
+      }
+
+      syncExploredHud() {
+        const pct = this.map.getExploredPercent();
+        if (pct !== this.lastExploredPct) {
+          this.lastExploredPct = pct;
+          const label = `${pct}%`;
+          this.hudExploredEl.textContent = label;
+          this.menuExploredEl.textContent = label;
+          document.body.dataset.explored = String(pct);
+        }
+        document.body.dataset.seed = String(this.map.seed);
+      }
+
+      setState(nextState) {
+        this.state = nextState;
+        document.body.dataset.state = nextState;
+        this.input.clear();
+        if (nextState === 'playing') {
+          if (document.activeElement && document.activeElement !== this.canvas) {
+            document.activeElement.blur();
+          }
+          this.canvas.focus({ preventScroll: true });
+        } else if (nextState === 'paused') {
+          this.menuSeedEl.textContent = String(this.map.seed);
+          this.menuExploredEl.textContent = `${this.map.getExploredPercent()}%`;
+        }
+      }
+
+      bindUi() {
+        this.input.onStart = () => {
+          if (this.state === 'title') this.setState('playing');
+        };
+        this.input.onEscape = () => {
+          if (this.state === 'playing') this.setState('paused');
+          else if (this.state === 'paused') this.setState('playing');
+        };
+        this.input.onRegen = () => {
+          this.initSeed(this.randomSeed());
+          if (this.state === 'paused') this.setState('playing');
+        };
+
+        document.getElementById('btn-start').addEventListener('click', (e) => {
+          e.currentTarget.blur();
+          this.setState('playing');
+        });
+
+        document.getElementById('btn-menu').addEventListener('click', (e) => {
+          e.currentTarget.blur();
+          this.setState(this.state === 'paused' ? 'playing' : 'paused');
+        });
+
+        document.getElementById('btn-hud-regen').addEventListener('click', (e) => {
+          e.currentTarget.blur();
+          this.initSeed(this.randomSeed());
+        });
+
+        document.getElementById('btn-resume').addEventListener('click', (e) => {
+          e.currentTarget.blur();
+          this.setState('playing');
+        });
+
+        document.getElementById('btn-regen').addEventListener('click', (e) => {
+          e.currentTarget.blur();
+          this.initSeed(this.randomSeed());
+          this.setState('playing');
+        });
+
+        document.getElementById('btn-title').addEventListener('click', (e) => {
+          e.currentTarget.blur();
+          this.setState('title');
+        });
+
+        this.crtBtn.addEventListener('click', (e) => {
+          e.currentTarget.blur();
+          this.renderer.crtEnabled = !this.renderer.crtEnabled;
+          document.body.classList.toggle('no-crt', !this.renderer.crtEnabled);
+          this.crtBtn.textContent = `CRT Post-Process: ${this.renderer.crtEnabled ? 'On' : 'Off'}`;
+        });
+
+        document.getElementById('seed-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const parsed = parseInt(this.seedInput.value.replace(/\D/g, ''), 10);
+          if (!Number.isNaN(parsed) && parsed > 0) {
+            this.initSeed(parsed);
+            this.setState('playing');
+          }
+        });
+      }
+
+      loop(ts) {
+        if (!this.lastTs) this.lastTs = ts;
+        const rawDt = (ts - this.lastTs) / 1000;
+        this.lastTs = ts;
+        const dt = Math.min(rawDt, 0.05);
+        this.time += dt;
+
+        if (this.state === 'playing') {
+          const move = this.input.getMoveVector();
+          this.player.update(dt, move, this.map);
+          this.map.updateFogOfWar(this.player.x, this.player.y);
+          this.syncExploredHud();
+
+          // Smooth camera lerp centered on player
+          const alpha = 1 - Math.exp(-CAMERA_LERP_RATE * dt);
+          this.camX += (this.player.x - this.camX) * alpha;
+          this.camY += (this.player.y - this.camY) * alpha;
+        } else if (this.state === 'title') {
+          // Gentle ambient camera drift around spawn on Title Screen
+          this.camX = this.player.x + Math.sin(this.time * 0.45) * 3.5;
+          this.camY = this.player.y + Math.cos(this.time * 0.35) * 2.2;
+        }
+
+        if (this.state !== 'paused') {
+          this.renderer.render(this.map, this.player, this.camX, this.camY, this.time);
+        }
+        requestAnimationFrame((nextTs) => this.loop(nextTs));
+      }
+    }
+
+    // Export pure classes for unit testing when loaded in a Node test harness;
+    // otherwise boot the browser application.
+    if (typeof globalThis !== 'undefined' && globalThis.__TEST_EXPORTS__) {
+      globalThis.__TEST_EXPORTS__.DungeonMap = DungeonMap;
+      globalThis.__TEST_EXPORTS__.Player = Player;
+      globalThis.__TEST_EXPORTS__.TILE = TILE;
+      globalThis.__TEST_EXPORTS__.WALL_HEIGHTS = WALL_HEIGHTS;
+      globalThis.__TEST_EXPORTS__.WALL_STYLE = WALL_STYLE;
+      globalThis.__TEST_EXPORTS__.MAP_W = MAP_W;
+      globalThis.__TEST_EXPORTS__.MAP_H = MAP_H;
+      globalThis.__TEST_EXPORTS__.PLAYER_SPEED = PLAYER_SPEED;
+      globalThis.__TEST_EXPORTS__.PLAYER_RADIUS = PLAYER_RADIUS;
+    } else {
+      window.__GAME__ = new GameApp();
+    }
+  })();
+  </script>
+</body>
+</html>

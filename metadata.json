@@ -1,0 +1,6 @@
+{
+  "name": "CRYPT // 2.5D ASCII Roguelike",
+  "description": "A top-down 2.5D ASCII roguelike test build rendered entirely with monospace glyphs, extruded walls, fog of war, and CRT effects.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
