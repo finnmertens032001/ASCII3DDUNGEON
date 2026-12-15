@@ -33,19 +33,20 @@ const {
   TILE,
   WALL_HEIGHTS,
   WALL_STYLE,
+  ROOM_SHAPES,
   MAP_W,
   MAP_H,
   PLAYER_SPEED,
   PLAYER_RADIUS,
 } = loadGameClasses();
 
-test('seeded dungeon generation is deterministic with 72x48 dimensions, varied stone styles, heights, and torches', () => {
+test('seeded 80x56 architectural dungeon is deterministic with varied wall styles, heights, torches, and centerpiece', () => {
   const mapA = new DungeonMap(MAP_W, MAP_H, 48291);
   const mapB = new DungeonMap(MAP_W, MAP_H, 48291);
   const mapC = new DungeonMap(MAP_W, MAP_H, 99123);
 
-  assert.equal(mapA.width, 72);
-  assert.equal(mapA.height, 48);
+  assert.equal(mapA.width, 80);
+  assert.equal(mapA.height, 56);
   assert.ok(PLAYER_RADIUS <= 0.23, `Expected snug player hitbox <= 0.23, got ${PLAYER_RADIUS}`);
   assert.deepEqual(Array.from(mapA.tiles), Array.from(mapB.tiles));
   assert.deepEqual(Array.from(mapA.heights), Array.from(mapB.heights));
@@ -54,76 +55,78 @@ test('seeded dungeon generation is deterministic with 72x48 dimensions, varied s
 
   const seenHeights = new Set<number>();
   const seenStyles = new Set<number>();
-  for (let i = 0; i < mapA.heights.length; i++) {
-    if (mapA.tiles[i] === TILE.WALL) {
-      seenHeights.add(mapA.heights[i]);
-      seenStyles.add(mapA.wallStyles[i]);
+  for (const seed of [48291, 55102, 12345, 77321, 99123]) {
+    const m = new DungeonMap(MAP_W, MAP_H, seed);
+    for (let i = 0; i < m.heights.length; i++) {
+      if (m.tiles[i] === TILE.WALL) {
+        seenHeights.add(m.heights[i]);
+        seenStyles.add(m.wallStyles[i]);
+      }
     }
   }
-  assert.ok(seenHeights.has(1), 'Expected height-1 walls (rough cave rock / low walls)');
   assert.ok(seenHeights.has(WALL_HEIGHTS.ROOM), 'Expected height-2 room walls');
   assert.ok(seenHeights.has(WALL_HEIGHTS.OUTER), 'Expected height-3 outer/ornate/pillar walls');
 
-  assert.ok(seenStyles.has(WALL_STYLE.PLAIN), 'Expected plain stone');
+  assert.ok(seenStyles.has(WALL_STYLE.PLAIN), 'Expected plain brick');
   assert.ok(seenStyles.has(WALL_STYLE.CRACKED), 'Expected cracked stone');
   assert.ok(seenStyles.has(WALL_STYLE.MOSSY), 'Expected mossy stone');
-  assert.ok(seenStyles.has(WALL_STYLE.ROUGH), 'Expected rough corridor rock');
-  assert.ok(seenStyles.has(WALL_STYLE.ORNATE), 'Expected ornate entrance stone');
+  assert.ok(seenStyles.has(WALL_STYLE.ORNATE), 'Expected ornate doorway/hub stone');
   assert.ok(seenStyles.has(WALL_STYLE.PILLAR), 'Expected round stone pillars');
 
-  assert.ok(mapA.torches.length > 0, 'Expected wall torches placed in rooms');
+  assert.ok(mapA.torches.length > 0, 'Expected symmetric wall torches placed in rooms');
   for (const torch of mapA.torches) {
     assert.equal(mapA.getTile(torch.x, torch.y), TILE.WALL);
     assert.ok(mapA.getHeight(torch.x, torch.y) >= 2);
     assert.equal(mapA.getTile(torch.x, torch.y + 1), TILE.FLOOR);
   }
+
+  assert.ok(mapA.centerpiece, 'Expected stairs or altar centerpiece in largest room');
+  assert.ok(mapA.centerpiece.type === 'stairs' || mapA.centerpiece.type === 'altar');
+  assert.equal(mapA.getTile(mapA.centerpiece.x, mapA.centerpiece.y), TILE.FLOOR);
 });
 
-test('layout is spacious: 6-8 large rooms with >= 4 tile gap, >= 3 wide corridors, and >= 3 tile pillar clearance', () => {
-  for (const seed of [48291, 55102, 12345, 77321]) {
+test('all rooms are odd-sized and mirror-symmetric, corridors are straight odd width (3 or 5), and floor density is balanced', () => {
+  const seenShapes = new Set<string>();
+  const seenAttachModes = new Set<string>();
+
+  for (const seed of [48291, 55102, 12345, 77321, 99123, 31415, 27182, 60221]) {
     const map = new DungeonMap(MAP_W, MAP_H, seed);
-    assert.ok(map.rooms.length >= 6 && map.rooms.length <= 8, `Expected 6-8 rooms for seed ${seed}, got ${map.rooms.length}`);
+    assert.equal(map.rooms[0].shape, 'plus_hub', 'Starting room must be plus_hub');
+
+    const ratio = map.walkableCount / (MAP_W * MAP_H);
+    assert.ok(ratio >= 0.20 && ratio <= 0.46, `Expected architectural floor density ~20-46% for seed ${seed}, got ${(ratio * 100).toFixed(1)}%`);
 
     for (const r of map.rooms) {
-      assert.ok(r.w >= 8 && r.w <= 18, `Expected room width 8..18, got ${r.w}`);
-      assert.ok(r.h >= 6 && r.h <= 12, `Expected room height 6..12, got ${r.h}`);
-    }
+      seenShapes.add(r.shape);
+      seenAttachModes.add(r.attachMode);
+      assert.equal(r.w % 2, 1, `Room width must be odd for true center tile, got ${r.w}`);
+      assert.equal(r.h % 2, 1, `Room height must be odd for true center tile, got ${r.h}`);
+      assert.ok(
+        r.attachMode === 'center' || r.attachMode === 'left_flush' || r.attachMode === 'right_flush',
+        `Invalid attachment mode ${r.attachMode}`
+      );
+      if (r.attachMode === 'left_flush') assert.equal(r.oppAttach, 'right_flush');
+      if (r.attachMode === 'right_flush') assert.equal(r.oppAttach, 'left_flush');
 
-    for (let i = 0; i < map.rooms.length; i++) {
-      for (let j = i + 1; j < map.rooms.length; j++) {
-        const a = map.rooms[i];
-        const b = map.rooms[j];
-        const sepX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
-        const sepY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
-        assert.ok(Math.max(sepX, sepY) >= 4, `Expected >= 4 tile gap between rooms ${i} and ${j}`);
+      // Verify room floor mask is 4-way mirror symmetric around center
+      for (let ly = 0; ly < r.h; ly++) {
+        for (let lx = 0; lx < r.w; lx++) {
+          const v = r.mask[ly * r.w + lx];
+          assert.equal(v, r.mask[ly * r.w + (r.w - 1 - lx)], `Room ${r.shape} failed X mirror symmetry`);
+          assert.equal(v, r.mask[(r.h - 1 - ly) * r.w + lx], `Room ${r.shape} failed Y mirror symmetry`);
+        }
       }
     }
 
     for (const c of map.corridors) {
-      assert.ok(c.width >= 3, `Expected corridor width >= 3, got ${c.width}`);
-    }
-
-    // Pillars & low walls maintain >= 3 floor tiles clearance from room/corridor walls
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
-        const idx = map.idx(x, y);
-        if (map.tiles[idx] === TILE.WALL && (map.wallStyles[idx] === WALL_STYLE.PILLAR || map.wallStyles[idx] === WALL_STYLE.LOW)) {
-          for (let dy = -3; dy <= 3; dy++) {
-            for (let dx = -3; dx <= 3; dx++) {
-              const ni = map.idx(x + dx, y + dy);
-              if (map.tiles[ni] === TILE.WALL) {
-                const nStyle = map.wallStyles[ni];
-                assert.ok(
-                  nStyle === WALL_STYLE.PILLAR || nStyle === WALL_STYLE.LOW,
-                  `Decoration at (${x},${y}) too close to wall at (${x + dx},${y + dy})`
-                );
-              }
-            }
-          }
-        }
-      }
+      assert.ok(c.width === 3 || c.width === 5, `Corridor width must be 3 or 5, got ${c.width}`);
+      assert.ok(c.x1 === c.x2 || c.y1 === c.y2, 'Corridors must be strictly axis-aligned and straight');
     }
   }
+
+  assert.ok(seenShapes.size >= 7, `Expected rich variety of symmetric room shapes across seeds, saw ${seenShapes.size}: ${Array.from(seenShapes).join(',')}`);
+  assert.ok(seenAttachModes.has('center'));
+  assert.ok(ROOM_SHAPES.length >= 10);
 });
 
 test('all walkable tiles are reachable from spawn and spawn has open clearance', () => {

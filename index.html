@@ -461,8 +461,8 @@
     // =========================================================================
     const CELL_W = 14;
     const CELL_H = 18;
-    const MAP_W = 72;
-    const MAP_H = 48;
+    const MAP_W = 80;
+    const MAP_H = 56;
 
     const WALL_HEIGHTS = {
       FLOOR: 0,
@@ -491,6 +491,21 @@
       LOW: 6,
     };
 
+    const ROOM_SHAPES = [
+      'plus_hub',
+      'rect',
+      'square',
+      'cross',
+      'octagon',
+      'pillar_row_rect',
+      'circle',
+      'pillared_hall',
+      'crossroads_plaza',
+      'ring_chamber',
+      'antechamber',
+      'dead_end_shrine',
+    ];
+
     const PALETTE = {
       bg: '#000000',
       playerCore: '#3dff5c',
@@ -517,6 +532,9 @@
       floorSlate: '#4a546b',
       floorPurple: '#4c3f6e',
       floorPuddle: '#346496',
+      centerStairs: '#7ef9ff',
+      centerAltar: '#ffe066',
+      centerDais: '#7a87a3',
     };
 
     const FONT_STACK = "'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace";
@@ -600,8 +618,11 @@
     }
 
     // =========================================================================
-    // 3. PROCEDURAL DUNGEON GENERATOR (ROOMS, CORRIDORS, DECORATIONS)
+    // 3. SYMMETRIC ARCHITECTURAL GRAPH DUNGEON GENERATOR
     // =========================================================================
+    const DIR_DX = [0, 1, 0, -1];
+    const DIR_DY = [-1, 0, 1, 0];
+
     class DungeonMap {
       constructor(width, height, seed) {
         this.width = width;
@@ -611,18 +632,29 @@
         this.tiles = new Uint8Array(size);
         this.heights = new Uint8Array(size);
         this.wallStyles = new Uint8Array(size);
+        this.structId = new Uint16Array(size);
         this.roomFloorMask = new Uint8Array(size);
         this.corridorMask = new Uint8Array(size);
+        this.collapsedMask = new Uint8Array(size);
+        this.distantMask = new Uint8Array(size);
+        this.ornateDoorMask = new Uint8Array(size);
+        this.hubMask = new Uint8Array(size);
         this.explored = new Uint8Array(size);
         this.visibility = new Float32Array(size);
         this.visSnapshot = new Float32Array(size);
         this.lastFogX = -999;
         this.lastFogY = -999;
         this.floorVariant = new Uint8Array(size);
+
         this.rooms = [];
         this.corridors = [];
+        this.junctions = [];
         this.torches = [];
         this.torchLookup = new Map();
+        this.structLinks = new Map();
+        this.centerpiece = null;
+        this.nextStructId = 1;
+        this.floorCount = 0;
         this.walkableCount = 0;
         this.exploredWalkableCount = 0;
         this.spawn = { x: Math.floor(width / 2) + 0.5, y: Math.floor(height / 2) + 0.5 };
@@ -656,143 +688,919 @@
         return this.getTile(x, y) !== TILE.FLOOR;
       }
 
-      carveRoomRect(x, y, w, h) {
-        for (let ty = y; ty < y + h; ty++) {
-          for (let tx = x; tx < x + w; tx++) {
-            if (tx >= 4 && ty >= 4 && tx < this.width - 4 && ty < this.height - 4) {
-              const i = this.idx(tx, ty);
-              this.tiles[i] = TILE.FLOOR;
-              this.roomFloorMask[i] = 1;
-            }
-          }
-        }
+      linkStructs(a, b) {
+        if (!a || !b || a === b) return;
+        if (!this.structLinks.has(a)) this.structLinks.set(a, new Set());
+        if (!this.structLinks.has(b)) this.structLinks.set(b, new Set());
+        this.structLinks.get(a).add(b);
+        this.structLinks.get(b).add(a);
       }
 
-      carveCorridorRect(x, y, w, h) {
-        for (let ty = y; ty < y + h; ty++) {
-          for (let tx = x; tx < x + w; tx++) {
-            if (tx >= 4 && ty >= 4 && tx < this.width - 4 && ty < this.height - 4) {
-              const i = this.idx(tx, ty);
-              this.tiles[i] = TILE.FLOOR;
-              if (!this.roomFloorMask[i]) {
-                this.corridorMask[i] = 1;
+      isParentOrNeighbor(sid, parentId) {
+        if (!parentId || !sid) return false;
+        if (sid === parentId) return true;
+        const links = this.structLinks.get(parentId);
+        return links ? links.has(sid) : false;
+      }
+
+      // Verify bounding box [x0..x1, y0..y1] plus a 4-tile structural margin is free,
+      // allowing direct overlap ONLY with parentId (or connected junction neighbors) inside the port neighborhood.
+      canPlaceArea(x0, y0, x1, y1, parentId = 0, portX = -999, portY = -999, portRadius = 5, secondaryParentId = 0, port2X = -999, port2Y = -999) {
+        const marginEdge = 3;
+        if (x0 < marginEdge || y0 < marginEdge || x1 > this.width - 1 - marginEdge || y1 > this.height - 1 - marginEdge) {
+          return false;
+        }
+        const gap = 4;
+        const sx0 = Math.max(0, x0 - gap);
+        const sy0 = Math.max(0, y0 - gap);
+        const sx1 = Math.min(this.width - 1, x1 + gap);
+        const sy1 = Math.min(this.height - 1, y1 + gap);
+
+        for (let ty = sy0; ty <= sy1; ty++) {
+          for (let tx = sx0; tx <= sx1; tx++) {
+            const i = ty * this.width + tx;
+            if (this.tiles[i] === TILE.FLOOR) {
+              const sid = this.structId[i];
+              const nearPort1 = parentId > 0 && this.isParentOrNeighbor(sid, parentId) && Math.max(Math.abs(tx - portX), Math.abs(ty - portY)) <= portRadius;
+              const nearPort2 = secondaryParentId > 0 && this.isParentOrNeighbor(sid, secondaryParentId) && Math.max(Math.abs(tx - port2X), Math.abs(ty - port2Y)) <= portRadius;
+              if (!nearPort1 && !nearPort2) {
+                return false;
               }
             }
           }
         }
+        return true;
       }
 
-      carveCorridor(x1, y1, x2, y2, rng) {
-        const horizFirst = rng() < 0.5;
-        const brush = rng() < 0.35 ? 4 : 3; // Wide corridors (3 or 4 tiles), never 1 tile
-        const half = Math.floor(brush / 2);
-        this.corridors.push({ x1, y1, x2, y2, width: brush });
-        if (horizFirst) {
-          const sx = Math.min(x1, x2), ex = Math.max(x1, x2);
-          this.carveCorridorRect(sx - half, y1 - half, ex - sx + brush, brush);
-          const sy = Math.min(y1, y2), ey = Math.max(y1, y2);
-          this.carveCorridorRect(x2 - half, sy - half, brush, ey - sy + brush);
+      carveTile(x, y, sid, flags) {
+        if (x < 3 || y < 3 || x >= this.width - 3 || y >= this.height - 3) return;
+        const i = this.idx(x, y);
+        if (this.tiles[i] !== TILE.FLOOR) {
+          this.tiles[i] = TILE.FLOOR;
+          this.floorCount++;
+        }
+        this.heights[i] = 0;
+        this.wallStyles[i] = 0;
+        this.structId[i] = sid;
+        if (flags.isRoom) this.roomFloorMask[i] = 1;
+        if (flags.isCorridor) this.corridorMask[i] = 1;
+        if (flags.isCollapsed) this.collapsedMask[i] = 1;
+        if (flags.isDistant) this.distantMask[i] = 1;
+        if (flags.isHub) this.hubMask[i] = 1;
+      }
+
+      setWall(x, y, height, style = WALL_STYLE.PLAIN) {
+        if (!this.inBounds(x, y)) return;
+        const i = this.idx(x, y);
+        if (this.tiles[i] === TILE.FLOOR) {
+          this.floorCount--;
+        }
+        this.tiles[i] = TILE.WALL;
+        this.heights[i] = height;
+        this.wallStyles[i] = style;
+      }
+
+      // Carve a straight axis-aligned corridor of odd width (3 or 5) from (cx, cy) along dir for `length` tiles.
+      carveStraightCorridor(startX, startY, dir, length, corrW, parentId, isCollapsed = false, graphDepth = 1) {
+        const half = (corrW - 1) >> 1;
+        const dx = DIR_DX[dir];
+        const dy = DIR_DY[dir];
+        const rx = -dy; // right perpendicular vector
+        const ry = dx;
+
+        const endX = startX + dx * (length - 1);
+        const endY = startY + dy * (length - 1);
+        const minX = Math.min(startX, endX) - (rx !== 0 ? half : 0);
+        const maxX = Math.max(startX, endX) + (rx !== 0 ? half : 0);
+        const minY = Math.min(startY, endY) - (ry !== 0 ? half : 0);
+        const maxY = Math.max(startY, endY) + (ry !== 0 ? half : 0);
+
+        const portX = startX - dx;
+        const portY = startY - dy;
+        if (!this.canPlaceArea(minX, minY, maxX, maxY, parentId, portX, portY, half + 5)) {
+          return null;
+        }
+
+        const sid = this.nextStructId++;
+        this.linkStructs(parentId, sid);
+        const flags = { isCorridor: true, isCollapsed, isDistant: graphDepth >= 3 };
+        for (let step = 0; step < length; step++) {
+          const cx = startX + dx * step;
+          const cy = startY + dy * step;
+          for (let off = -half; off <= half; off++) {
+            this.carveTile(cx + rx * off, cy + ry * off, sid, flags);
+          }
+        }
+
+        const corr = {
+          id: sid,
+          x1: startX, y1: startY,
+          x2: endX, y2: endY,
+          dir, length, width: corrW,
+          isCollapsed,
+          depth: graphDepth,
+        };
+        this.corridors.push(corr);
+        return corr;
+      }
+
+      // Compute exact odd dimensions & floor mask for any symmetric room archetype.
+      buildRoomMask(shape, w, h, rng) {
+        const cx = (w - 1) >> 1;
+        const cy = (h - 1) >> 1;
+        const mask = new Uint8Array(w * h);
+        const set4 = (rx, ry, val = 1) => {
+          const xs = rx === 0 ? [cx] : [cx - rx, cx + rx];
+          const ys = ry === 0 ? [cy] : [cy - ry, cy + ry];
+          for (const px of xs) {
+            for (const py of ys) {
+              if (px >= 0 && px < w && py >= 0 && py < h) {
+                mask[py * w + px] = val;
+              }
+            }
+          }
+        };
+
+        if (shape === 'plus_hub') {
+          const armW = 5;
+          const armHalf = (armW - 1) >> 1;
+          const coreHalfX = Math.max(armHalf + 1, cx - 2);
+          const coreHalfY = Math.max(armHalf + 1, cy - 2);
+          for (let ry = 0; ry <= cy; ry++) {
+            for (let rx = 0; rx <= cx; rx++) {
+              const inCore = rx <= coreHalfX && ry <= coreHalfY;
+              const inVertArm = rx <= armHalf;
+              const inHorizArm = ry <= armHalf;
+              if (inCore || inVertArm || inHorizArm) set4(rx, ry, 1);
+            }
+          }
+        } else if (shape === 'cross' || shape === 'crossroads_plaza') {
+          if (shape === 'crossroads_plaza') {
+            mask.fill(1);
+          } else {
+            const cutX = Math.max(2, Math.floor((w - 5) / 2));
+            const cutY = Math.max(2, Math.floor((h - 5) / 2));
+            for (let ry = 0; ry <= cy; ry++) {
+              for (let rx = 0; rx <= cx; rx++) {
+                if (!(rx > cx - cutX && ry > cy - cutY)) set4(rx, ry, 1);
+              }
+            }
+          }
+        } else if (shape === 'octagon') {
+          const cut = Math.max(2, Math.min(3, Math.floor(Math.min(w, h) / 4)));
+          for (let ry = 0; ry <= cy; ry++) {
+            for (let rx = 0; rx <= cx; rx++) {
+              if ((cx - rx) + (cy - ry) >= cut) set4(rx, ry, 1);
+            }
+          }
+        } else if (shape === 'circle') {
+          for (let ry = 0; ry <= cy; ry++) {
+            for (let rx = 0; rx <= cx; rx++) {
+              const nx = rx / (cx + 0.45);
+              const ny = ry / (cy + 0.45);
+              if (nx * nx + ny * ny <= 1.0) set4(rx, ry, 1);
+            }
+          }
+        } else if (shape === 'pillared_hall') {
+          mask.fill(1);
+          // Optional symmetric alcoves carved along the long walls
+          if (w >= 15 && h >= 9 && rng() < 0.7) {
+            const alcOffset = 4;
+            for (let ry = 0; ry <= cy; ry++) {
+              for (let rx = 0; rx <= cx; rx++) {
+                if (ry === cy && Math.abs(rx - alcOffset) > 1 && rx !== 0 && rx < cx) {
+                  // Indented wall bays creating mirrored alcoves
+                  if (rx === cx - 1 || rx === 2) {
+                    set4(rx, ry, 0);
+                  }
+                }
+              }
+            }
+          }
         } else {
-          const sy = Math.min(y1, y2), ey = Math.max(y1, y2);
-          this.carveCorridorRect(x1 - half, sy - half, brush, ey - sy + brush);
-          const sx = Math.min(x1, x2), ex = Math.max(x1, x2);
-          this.carveCorridorRect(sx - half, y2 - half, ex - sx + brush, brush);
+          // rect, square, pillar_row_rect, ring_chamber, antechamber, dead_end_shrine
+          mask.fill(1);
+        }
+        return mask;
+      }
+
+      // Compute room dimensions for an archetype (ALWAYS odd w and h!)
+      chooseRoomDims(shape, dir, rng) {
+        const horiz = dir === 1 || dir === 3;
+        switch (shape) {
+          case 'plus_hub': return { w: 13, h: 13 };
+          case 'crossroads_plaza': return { w: 11, h: 11 };
+          case 'ring_chamber': return { w: 13, h: 13 };
+          case 'square': {
+            const s = rng() < 0.35 ? 7 : rng() < 0.75 ? 9 : 11;
+            return { w: s, h: s };
+          }
+          case 'cross': return { w: 11, h: 11 };
+          case 'octagon': return rng() < 0.5 ? { w: 11, h: 11 } : { w: 13, h: 11 };
+          case 'circle': return rng() < 0.5 ? { w: 11, h: 11 } : { w: 13, h: 13 };
+          case 'pillar_row_rect': {
+            const major = rng() < 0.5 ? 13 : 15;
+            const minor = 9;
+            return horiz ? { w: major, h: minor } : { w: minor, h: major };
+          }
+          case 'pillared_hall': {
+            const major = rng() < 0.5 ? 15 : 17;
+            const minor = 9;
+            return horiz ? { w: major, h: minor } : { w: minor, h: major };
+          }
+          case 'dead_end_shrine': return { w: 7, h: 7 };
+          case 'antechamber': return { w: 7, h: 7 };
+          case 'rect':
+          default: {
+            const major = rng() < 0.35 ? 9 : rng() < 0.75 ? 11 : 13;
+            const minor = rng() < 0.5 ? 7 : 9;
+            return horiz ? { w: major, h: minor } : { w: minor, h: major };
+          }
+        }
+      }
+
+      shapeSupportsFlush(shape) {
+        return (
+          shape === 'rect' ||
+          shape === 'square' ||
+          shape === 'pillar_row_rect' ||
+          shape === 'ring_chamber'
+        );
+      }
+
+      // Attach an odd-sized symmetric room at the end of a corridor port using ONLY left_flush, center, or right_flush.
+      attachRoomAtPort(tipX, tipY, dir, corrW, parentId, shape, attachMode, rng, graphDepth, isCollapsed = false) {
+        if (!this.shapeSupportsFlush(shape)) attachMode = 'center';
+        const dims = this.chooseRoomDims(shape, dir, rng);
+        const w = dims.w;
+        const h = dims.h;
+        const halfCorr = (corrW - 1) >> 1;
+
+        const dx = DIR_DX[dir];
+        const dy = DIR_DY[dir];
+        const rx = -dy;
+        const ry = dx;
+
+        const alongLen = (dir === 0 || dir === 2) ? h : w;
+        const perpLen = (dir === 0 || dir === 2) ? w : h;
+        const halfAlong = (alongLen - 1) >> 1;
+        const halfPerp = (perpLen - 1) >> 1;
+
+        let perpShift = 0;
+        if (attachMode === 'left_flush') {
+          perpShift = halfPerp - halfCorr;
+        } else if (attachMode === 'right_flush') {
+          perpShift = halfCorr - halfPerp;
+        }
+
+        const cx = tipX + dx * (1 + halfAlong) + rx * perpShift;
+        const cy = tipY + dy * (1 + halfAlong) + ry * perpShift;
+        const x0 = cx - ((w - 1) >> 1);
+        const y0 = cy - ((h - 1) >> 1);
+        const x1 = x0 + w - 1;
+        const y1 = y0 + h - 1;
+
+        if (!this.canPlaceArea(x0, y0, x1, y1, parentId, tipX, tipY, halfCorr + 5)) {
+          return null;
+        }
+
+        const sid = this.nextStructId++;
+        this.linkStructs(parentId, sid);
+        const mask = this.buildRoomMask(shape, w, h, rng);
+        const isDistant = graphDepth >= 3 || shape === 'dead_end_shrine';
+        const isHub = shape === 'plus_hub' || shape === 'crossroads_plaza';
+        const flags = { isRoom: true, isCollapsed, isDistant, isHub };
+
+        let roomFloorTiles = 0;
+        for (let ly = 0; ly < h; ly++) {
+          for (let lx = 0; lx < w; lx++) {
+            if (mask[ly * w + lx]) {
+              this.carveTile(x0 + lx, y0 + ly, sid, flags);
+              roomFloorTiles++;
+            }
+          }
+        }
+
+        // Stamp ornate doorway threshold right where corridor enters room
+        for (let off = -halfCorr - 1; off <= halfCorr + 1; off++) {
+          const ex = tipX + dx + rx * off;
+          const ey = tipY + dy + ry * off;
+          if (this.inBounds(ex, ey)) this.ornateDoorMask[this.idx(ex, ey)] = 1;
+        }
+
+        // Determine architectural opposite exit mode:
+        // left_flush pairs with right_flush (point symmetry); center pairs with center (mirror symmetry).
+        const oppAttach =
+          attachMode === 'left_flush' ? 'right_flush' :
+          attachMode === 'right_flush' ? 'left_flush' : 'center';
+
+        const style = isCollapsed
+          ? WALL_STYLE.ROUGH
+          : isHub
+            ? WALL_STYLE.ORNATE
+            : shape === 'dead_end_shrine' || graphDepth >= 3
+              ? (rng() < 0.55 ? WALL_STYLE.MOSSY : WALL_STYLE.CRACKED)
+              : WALL_STYLE.PLAIN;
+
+        const room = {
+          id: sid,
+          x: x0, y: y0, w, h,
+          cx, cy,
+          shape,
+          style,
+          attachMode,
+          oppAttach,
+          entryDir: (dir + 2) % 4,
+          forwardDir: dir,
+          depth: graphDepth,
+          isStart: false,
+          isCollapsed,
+          floorTiles: roomFloorTiles,
+          mask,
+        };
+        this.rooms.push(room);
+        this.decorateSymmetricRoom(room, rng);
+        return room;
+      }
+
+      // Place symmetric pillars / central block / ornate accents per room shape.
+      decorateSymmetricRoom(room, rng) {
+        const { x, y, w, h, cx, cy, shape } = room;
+        const halfW = (w - 1) >> 1;
+        const halfH = (h - 1) >> 1;
+
+        const placeMirror4 = (rx, ry, height = WALL_HEIGHTS.PILLAR, style = WALL_STYLE.PILLAR) => {
+          const xs = rx === 0 ? [cx] : [cx - rx, cx + rx];
+          const ys = ry === 0 ? [cy] : [cy - ry, cy + ry];
+          for (const px of xs) {
+            for (const py of ys) {
+              if (this.getTile(px, py) === TILE.FLOOR) {
+                this.setWall(px, py, height, style);
+              }
+            }
+          }
+        };
+
+        if (shape === 'plus_hub' || shape === 'crossroads_plaza') {
+          placeMirror4(3, 3, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+        } else if (shape === 'ring_chamber') {
+          // Central solid architectural block creating a 3-tile wide ring corridor around it
+          const blk = Math.min(3, Math.max(1, Math.min(halfW, halfH) - 3));
+          for (let ry = 0; ry <= blk; ry++) {
+            for (let rx = 0; rx <= blk; rx++) {
+              const isCorner = rx === blk && ry === blk;
+              placeMirror4(
+                rx, ry,
+                isCorner ? WALL_HEIGHTS.PILLAR : WALL_HEIGHTS.ROOM,
+                isCorner ? WALL_STYLE.PILLAR : WALL_STYLE.ORNATE
+              );
+            }
+          }
+        } else if (shape === 'pillar_row_rect') {
+          if (w >= h) {
+            for (let rx = 3; rx <= halfW - 3; rx += 3) {
+              placeMirror4(rx, 0, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+            }
+            // Leave center open if room might hold centerpiece or clean passage
+          } else {
+            for (let ry = 3; ry <= halfH - 3; ry += 3) {
+              placeMirror4(0, ry, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+            }
+          }
+        } else if (shape === 'pillared_hall') {
+          if (w >= h) {
+            const pyOff = halfH >= 4 ? 2 : 0;
+            if (pyOff > 0) {
+              for (let rx = 2; rx <= halfW - 3; rx += 3) {
+                placeMirror4(rx, pyOff, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+              }
+            }
+          } else {
+            const pxOff = halfW >= 4 ? 2 : 0;
+            if (pxOff > 0) {
+              for (let ry = 2; ry <= halfH - 3; ry += 3) {
+                placeMirror4(pxOff, ry, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+              }
+            }
+          }
+        } else if ((shape === 'octagon' || shape === 'circle') && w >= 11 && h >= 11) {
+          placeMirror4(2, 2, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+        } else if ((shape === 'square' || shape === 'rect') && room.attachMode === 'center' && w >= 11 && h >= 9 && rng() < 0.7) {
+          placeMirror4(halfW - 3, halfH - 3, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+        } else if (shape === 'dead_end_shrine' && w >= 7 && h >= 7) {
+          // Small low symmetric altar rail / side plinths
+          placeMirror4(2, 2, WALL_HEIGHTS.LOW, WALL_STYLE.ORNATE);
+        }
+      }
+
+      // Return the centerline coordinate on wall `outDir` for attachment mode (`left_flush`, `center`, `right_flush`).
+      getWallPort(room, outDir, corrW, attachMode) {
+        const halfCorr = (corrW - 1) >> 1;
+        const dx = DIR_DX[outDir];
+        const dy = DIR_DY[outDir];
+        const rx = -dy;
+        const ry = dx;
+        const halfAlong = ((outDir === 0 || outDir === 2) ? room.h : room.w) >> 1;
+        const halfPerp = ((outDir === 0 || outDir === 2) ? room.w : room.h) >> 1;
+
+        let perpShift = 0;
+        if (attachMode === 'left_flush') perpShift = -(halfPerp - halfCorr);
+        else if (attachMode === 'right_flush') perpShift = (halfPerp - halfCorr);
+
+        return {
+          x: room.cx + dx * halfAlong + rx * perpShift,
+          y: room.cy + dy * halfAlong + ry * perpShift,
+          dir: outDir,
+          parentId: room.id,
+        };
+      }
+
+      // Mark doorway ornate framing at the junction between a corridor and a room wall
+      markOrnateThreshold(px, py, dir, corrW) {
+        const half = (corrW - 1) >> 1;
+        const rx = -DIR_DY[dir];
+        const ry = DIR_DX[dir];
+        for (let off = -half - 1; off <= half + 1; off++) {
+          const tx = px + rx * off;
+          const ty = py + ry * off;
+          if (this.inBounds(tx, ty)) this.ornateDoorMask[this.idx(tx, ty)] = 1;
         }
       }
 
       generate() {
         const rng = createRng(this.seed);
-        const targetRooms = 6 + Math.floor(rng() * 3); // 6 to 8 spacious rooms
-        const marginX = 5;
-        const marginTop = 5;
-        const marginBot = 5;
-        const roomStyles = [WALL_STYLE.PLAIN, WALL_STYLE.CRACKED, WALL_STYLE.MOSSY];
+        const targetFloorCount = Math.floor(this.width * this.height * 0.37); // ~37% floor target (35-40%)
 
-        // Starting chamber: large enough for wide clearance, pillars & low wall preview
-        const startW = 12 + Math.floor(rng() * 4);
-        const startH = 9 + Math.floor(rng() * 3);
-        const startX = Math.floor((this.width - startW) * 0.42 + (rng() - 0.5) * 6);
-        const startY = Math.floor((this.height - startH) * 0.48 + (rng() - 0.5) * 4);
-        const startRoom = {
-          x: startX, y: startY, w: startW, h: startH,
-          cx: Math.floor(startX + startW / 2), cy: Math.floor(startY + startH / 2),
-          style: WALL_STYLE.PLAIN,
-          isStart: true,
-        };
-        this.rooms.push(startRoom);
-        this.carveRoomRect(startRoom.x, startRoom.y, startRoom.w, startRoom.h);
+        // 1. Place Starting Hub Room ('plus_hub' 13x13) near map center
+        const hubW = 13, hubH = 13;
+        const hubCx = Math.floor(this.width / 2) + (rng() < 0.5 ? -2 : 2);
+        const hubCy = Math.floor(this.height / 2) + (rng() < 0.5 ? -1 : 1);
+        const hubX0 = hubCx - ((hubW - 1) >> 1);
+        const hubY0 = hubCy - ((hubH - 1) >> 1);
+        const hubSid = this.nextStructId++;
+        const hubMask = this.buildRoomMask('plus_hub', hubW, hubH, rng);
 
-        // Place remaining non-overlapping rooms (8x6 up to 18x12) with >= 4 tiles gap between rooms
-        for (let attempt = 0; attempt < 320 && this.rooms.length < targetRooms; attempt++) {
-          const w = 8 + Math.floor(rng() * 11); // 8..18
-          const h = 6 + Math.floor(rng() * 7);  // 6..12
-          const maxRx = this.width - marginX - w;
-          const maxRy = this.height - marginBot - h;
-          if (maxRx <= marginX || maxRy <= marginTop) continue;
-          const x = marginX + Math.floor(rng() * (maxRx - marginX + 1));
-          const y = marginTop + Math.floor(rng() * (maxRy - marginTop + 1));
-
-          let overlaps = false;
-          for (const r of this.rooms) {
-            if (x < r.x + r.w + 4 && x + w + 4 > r.x && y < r.y + r.h + 4 && y + h + 4 > r.y) {
-              overlaps = true;
-              break;
+        let hubTiles = 0;
+        for (let ly = 0; ly < hubH; ly++) {
+          for (let lx = 0; lx < hubW; lx++) {
+            if (hubMask[ly * hubW + lx]) {
+              this.carveTile(hubX0 + lx, hubY0 + ly, hubSid, { isRoom: true, isHub: true });
+              hubTiles++;
             }
           }
-          if (!overlaps) {
-            const room = {
-              x, y, w, h,
-              cx: Math.floor(x + w / 2), cy: Math.floor(y + h / 2),
-              style: roomStyles[Math.floor(rng() * roomStyles.length)],
-              isStart: false,
-            };
-            this.rooms.push(room);
-            this.carveRoomRect(room.x, room.y, room.w, room.h);
+        }
+        const startRoom = {
+          id: hubSid,
+          x: hubX0, y: hubY0, w: hubW, h: hubH,
+          cx: hubCx, cy: hubCy,
+          shape: 'plus_hub',
+          style: WALL_STYLE.ORNATE,
+          attachMode: 'center',
+          oppAttach: 'center',
+          entryDir: -1,
+          forwardDir: 0,
+          depth: 0,
+          isStart: true,
+          isCollapsed: false,
+          floorTiles: hubTiles,
+          mask: hubMask,
+        };
+        this.rooms.push(startRoom);
+        this.decorateSymmetricRoom(startRoom, rng);
+
+        // Ensure spawn 3x3 is completely clear
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const idx = this.idx(hubCx + dx, hubCy + dy);
+            this.tiles[idx] = TILE.FLOOR;
+            this.heights[idx] = 0;
+            this.wallStyles[idx] = 0;
+          }
+        }
+        this.spawn = { x: hubCx + 0.5, y: hubCy + 0.5 };
+
+        // 2. Grow architectural dungeon outward from the 4 cardinal hub ports
+        const roomPool = [
+          'rect', 'square', 'cross', 'octagon', 'pillar_row_rect',
+          'circle', 'pillared_hall', 'ring_chamber', 'antechamber',
+        ];
+        const frontier = [];
+        const hubDirs = [0, 1, 2, 3];
+        // Shuffle hub directions deterministically
+        for (let i = hubDirs.length - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          const tmp = hubDirs[i]; hubDirs[i] = hubDirs[j]; hubDirs[j] = tmp;
+        }
+        for (let idx = 0; idx < hubDirs.length; idx++) {
+          const d = hubDirs[idx];
+          const w = idx < 2 ? 5 : 3;
+          const p = this.getWallPort(startRoom, d, w, 'center');
+          this.markOrnateThreshold(p.x, p.y, d, w);
+          frontier.push({ ...p, width: w, depth: 1, mode: 'branch' });
+        }
+
+        let collapsedCount = 0;
+        let safety = 0;
+        const triedPorts = new Set();
+        while (this.floorCount < targetFloorCount && safety < 520) {
+          safety++;
+          if (frontier.length === 0) {
+            // Re-seed frontier from untried room walls or open corridor tips/midpoints
+            let added = 0;
+            for (let ri = this.rooms.length - 1; ri >= 0 && added < 8; ri--) {
+              const srcRoom = this.rooms[ri];
+              if (srcRoom.shape === 'dead_end_shrine' || srcRoom.isCollapsed) continue;
+              for (let d = 0; d < 4; d++) {
+                const portMode = srcRoom.shape === 'plus_hub' || !this.shapeSupportsFlush(srcRoom.shape)
+                  ? 'center'
+                  : (rng() < 0.55 ? 'center' : (srcRoom.oppAttach || 'center'));
+                const pKey = `R${srcRoom.id}:${d}:${portMode}`;
+                if (triedPorts.has(pKey)) continue;
+                triedPorts.add(pKey);
+                const p = this.getWallPort(srcRoom, d, 3, portMode);
+                if (this.getTile(p.x + DIR_DX[d], p.y + DIR_DY[d]) === TILE.FLOOR) continue;
+                if (this.getTile(p.x + DIR_DX[d] * 3, p.y + DIR_DY[d] * 3) === TILE.VOID &&
+                    this.inBounds(p.x + DIR_DX[d] * 6, p.y + DIR_DY[d] * 6)) {
+                  frontier.push({ ...p, width: 3, depth: Math.min(4, srcRoom.depth + 1), mode: 'branch' });
+                  added++;
+                }
+              }
+            }
+            if (added === 0) {
+              for (let ci = this.corridors.length - 1; ci >= 0 && added < 8; ci--) {
+                const corr = this.corridors[ci];
+                if (corr.isCollapsed) continue;
+                const half = (corr.width - 1) >> 1;
+                // Try perpendicular sides from corridor tip or midpoint
+                const stepsToCheck = corr.length >= 10 ? [corr.length - 1, corr.length >> 1] : [corr.length - 1];
+                for (const st of stepsToCheck) {
+                  for (const side of [-1, 1]) {
+                    const sideDir = (corr.dir + (side === 1 ? 1 : 3)) % 4;
+                    const cKey = `C${corr.id}:${st}:${sideDir}`;
+                    if (triedPorts.has(cKey)) continue;
+                    triedPorts.add(cKey);
+                    const ax = corr.x1 + DIR_DX[corr.dir] * st + DIR_DX[sideDir] * half;
+                    const ay = corr.y1 + DIR_DY[corr.dir] * st + DIR_DY[sideDir] * half;
+                    if (this.getTile(ax + DIR_DX[sideDir], ay + DIR_DY[sideDir]) === TILE.VOID) {
+                      frontier.push({ x: ax, y: ay, dir: sideDir, width: 3, parentId: corr.id, depth: 3, mode: 'side' });
+                      added++;
+                    }
+                  }
+                }
+              }
+            }
+            if (frontier.length === 0) break;
+          }
+
+          const job = frontier.shift();
+          const { x, y, dir, parentId, depth } = job;
+          const corrW = job.width || ((depth <= 2 && rng() < 0.40) ? 5 : 3);
+          const dx = DIR_DX[dir];
+          const dy = DIR_DY[dir];
+
+          if (job.mode === 'end_room') {
+            this.tryAttachRoomAndExpand(x, y, dir, corrW, parentId, roomPool, frontier, rng, depth, false);
+            continue;
+          }
+
+          // Choose a corridor piece from the architectural sketch:
+          // long corridor with sparse attachments, T-junction, L-corner, Cross / Crossroads Plaza
+          const pieceRoll = rng();
+          const isCollapsed = collapsedCount < 2 && depth >= 3 && rng() < 0.10;
+          if (isCollapsed) collapsedCount++;
+
+          const horiz = dir === 1 || dir === 3;
+          const preferredLen = pieceRoll < 0.34
+            ? (horiz ? 14 + Math.floor(rng() * 7) : 10 + Math.floor(rng() * 5))
+            : (horiz ? 6 + Math.floor(rng() * 5) : 4 + Math.floor(rng() * 4));
+
+          let corr = null;
+          for (let tryLen = preferredLen; tryLen >= 4 && !corr; tryLen -= 2) {
+            corr = this.carveStraightCorridor(x + dx, y + dy, dir, tryLen, corrW, parentId, isCollapsed, depth);
+          }
+          if (!corr) {
+            this.tryAttachRoomAndExpand(x, y, dir, corrW, parentId, roomPool, frontier, rng, depth, isCollapsed);
+            continue;
+          }
+          const len = corr.length;
+
+          const pieceType =
+            isCollapsed ? 'end_shrine' :
+            len >= 13 ? 'long_corridor' :
+            pieceRoll < 0.54 ? 'l_corner' :
+            pieceRoll < 0.74 ? 't_junction' :
+            pieceRoll < 0.88 ? 'cross_plaza' : 'chamber';
+
+          if (pieceType === 'long_corridor') {
+            // Long straight corridor with max 2 perpendicular attachments, >= 8 tiles apart, leaving plain stretches
+            const attachSpots = [];
+            if (len >= 18) {
+              const s1 = 5;
+              const s2 = Math.min(len - 5, s1 + 8 + Math.floor(rng() * 3));
+              attachSpots.push({ step: s1, side: rng() < 0.5 ? -1 : 1 });
+              if (s2 - s1 >= 8 && s2 <= len - 5) {
+                attachSpots.push({ step: s2, side: rng() < 0.5 ? 1 : -1 });
+              }
+            } else {
+              attachSpots.push({ step: Math.max(5, Math.floor(len / 2)), side: rng() < 0.5 ? -1 : 1 });
+            }
+
+            const half = (corrW - 1) >> 1;
+            for (const att of attachSpots) {
+              const sideDir = (dir + (att.side === 1 ? 1 : 3)) % 4;
+              const ax = corr.x1 + dx * att.step + DIR_DX[sideDir] * half;
+              const ay = corr.y1 + dy * att.step + DIR_DY[sideDir] * half;
+              frontier.push({ x: ax, y: ay, dir: sideDir, width: 3, parentId: corr.id, depth: depth + 1, mode: 'side' });
+            }
+            frontier.unshift({ x: corr.x2, y: corr.y2, dir, width: corrW, parentId: corr.id, depth: depth + 1, mode: 'end_room' });
+          } else if (pieceType === 't_junction') {
+            const leftDir = (dir + 3) % 4;
+            const rightDir = (dir + 1) % 4;
+            const half = (corrW - 1) >> 1;
+            const armL = this.carveStraightCorridor(
+              corr.x2 + DIR_DX[leftDir] * (half + 1), corr.y2 + DIR_DY[leftDir] * (half + 1),
+              leftDir, 5, corrW, corr.id, false, depth + 1
+            );
+            const armR = this.carveStraightCorridor(
+              corr.x2 + DIR_DX[rightDir] * (half + 1), corr.y2 + DIR_DY[rightDir] * (half + 1),
+              rightDir, 5, corrW, corr.id, false, depth + 1
+            );
+            if (armL && armR) {
+              this.linkStructs(armL.id, armR.id);
+              frontier.push({ x: armL.x2, y: armL.y2, dir: leftDir, width: corrW, parentId: armL.id, depth: depth + 1, mode: 'end_room' });
+              frontier.push({ x: armR.x2, y: armR.y2, dir: rightDir, width: corrW, parentId: armR.id, depth: depth + 1, mode: 'end_room' });
+            } else {
+              if (armL) frontier.push({ x: armL.x2, y: armL.y2, dir: leftDir, width: corrW, parentId: armL.id, depth: depth + 1, mode: 'end_room' });
+              if (armR) frontier.push({ x: armR.x2, y: armR.y2, dir: rightDir, width: corrW, parentId: armR.id, depth: depth + 1, mode: 'end_room' });
+              if (!armL && !armR) {
+                this.tryAttachRoomAndExpand(corr.x2, corr.y2, dir, corrW, corr.id, roomPool, frontier, rng, depth + 1, false);
+              }
+            }
+          } else if (pieceType === 'l_corner') {
+            const turnDir = (dir + (rng() < 0.5 ? 1 : 3)) % 4;
+            const half = (corrW - 1) >> 1;
+            const lx = corr.x2 + DIR_DX[turnDir] * half;
+            const ly = corr.y2 + DIR_DY[turnDir] * half;
+            let leg = null;
+            for (let lLen = 8; lLen >= 4 && !leg; lLen -= 2) {
+              leg = this.carveStraightCorridor(lx + DIR_DX[turnDir], ly + DIR_DY[turnDir], turnDir, lLen, corrW, corr.id, false, depth + 1);
+            }
+            if (leg) {
+              this.tryAttachRoomAndExpand(leg.x2, leg.y2, turnDir, corrW, leg.id, roomPool, frontier, rng, depth + 1, false);
+            } else {
+              this.tryAttachRoomAndExpand(corr.x2, corr.y2, dir, corrW, corr.id, roomPool, frontier, rng, depth + 1, false);
+            }
+          } else if (pieceType === 'cross_plaza') {
+            const plaza = this.attachRoomAtPort(corr.x2, corr.y2, dir, corrW, corr.id, 'crossroads_plaza', 'center', rng, depth + 1, false);
+            if (plaza) {
+              for (const subDir of [dir, (dir + 1) % 4, (dir + 3) % 4]) {
+                const p = this.getWallPort(plaza, subDir, 3, 'center');
+                this.markOrnateThreshold(p.x, p.y, subDir, 3);
+                frontier.push({ ...p, width: 3, depth: depth + 2, mode: 'branch' });
+              }
+            } else {
+              this.tryAttachRoomAndExpand(corr.x2, corr.y2, dir, corrW, corr.id, roomPool, frontier, rng, depth + 1, false);
+            }
+          } else if (pieceType === 'end_shrine') {
+            this.attachRoomAtPort(corr.x2, corr.y2, dir, corrW, corr.id, 'dead_end_shrine', 'center', rng, depth + 1, isCollapsed);
+          } else {
+            this.tryAttachRoomAndExpand(corr.x2, corr.y2, dir, corrW, corr.id, roomPool, frontier, rng, depth + 1, isCollapsed);
           }
         }
 
-        // Connect all rooms via Prim's Minimum Spanning Tree
-        const connected = [this.rooms[0]];
-        const remaining = this.rooms.slice(1);
-        while (remaining.length > 0) {
-          let bestDist = Infinity;
-          let bestIdx = 0;
-          let bestParent = connected[0];
-          for (let i = 0; i < remaining.length; i++) {
-            const r = remaining[i];
-            for (const c of connected) {
-              const d = (r.cx - c.cx) ** 2 + (r.cy - c.cy) ** 2;
-              if (d < bestDist) {
-                bestDist = d;
-                bestIdx = i;
-                bestParent = c;
+        // 3. Add 1-2 clean symmetric loop corridors connecting distant rooms
+        this.addArchitecturalLoops(rng);
+
+        // 4. Add Double-Door symmetric twin corridor pair on one spacious room if space permits
+        this.tryAddDoubleDoorPair(rng);
+
+        // 4b. Cap any uncontinued corridor tips with a symmetric dead_end_shrine so blunt dead ends are rare
+        this.capDanglingCorridors(rng);
+
+        // 5. Build 3-tile stone shell & assign architectural wall styles and heights
+        this.buildStoneShell();
+
+        // 6. Verify single connected component and compute walkable stats
+        this.ensureConnectivityAndStats();
+
+        // 7. Place bright altar or stairs centerpiece in center of the biggest open room
+        this.placeBiggestRoomCenterpiece(rng);
+
+        // 8. Place symmetric mirrored pairs of wall torches
+        this.placeSymmetricTorches(rng);
+      }
+
+      tryAttachRoomAndExpand(tipX, tipY, dir, corrW, parentId, roomPool, frontier, rng, depth, isCollapsed) {
+        const primaryShape = depth >= 6 ? 'dead_end_shrine' : roomPool[Math.floor(rng() * roomPool.length)];
+        const attachRoll = rng();
+        const attachMode = !this.shapeSupportsFlush(primaryShape)
+          ? 'center'
+          : attachRoll < 0.50 ? 'center' : attachRoll < 0.75 ? 'left_flush' : 'right_flush';
+
+        // Handle antechamber -> short centered bridge -> large chamber
+        if (primaryShape === 'antechamber') {
+          const ante = this.attachRoomAtPort(tipX, tipY, dir, corrW, parentId, 'antechamber', 'center', rng, depth, isCollapsed);
+          if (ante) {
+            const p = this.getWallPort(ante, dir, 3, 'center');
+            const bridge = this.carveStraightCorridor(p.x + DIR_DX[dir], p.y + DIR_DY[dir], dir, 3, 3, ante.id, false, depth + 1);
+            if (bridge) {
+              this.markOrnateThreshold(p.x, p.y, dir, 3);
+              const grandShapes = ['octagon', 'circle', 'pillared_hall', 'cross', 'ring_chamber'];
+              const grandShape = grandShapes[Math.floor(rng() * grandShapes.length)];
+              const grand = this.attachRoomAtPort(bridge.x2, bridge.y2, dir, 3, bridge.id, grandShape, 'center', rng, depth + 2, false)
+                || this.attachRoomAtPort(bridge.x2, bridge.y2, dir, 3, bridge.id, 'square', 'center', rng, depth + 2, false);
+              if (grand) {
+                const pOut = this.getWallPort(grand, dir, 3, 'center');
+                frontier.push({ ...pOut, width: 3, depth: depth + 3, mode: 'branch' });
+                const pL = this.getWallPort(grand, (dir + 3) % 4, 3, 'center');
+                const pR = this.getWallPort(grand, (dir + 1) % 4, 3, 'center');
+                frontier.push({ ...pL, width: 3, depth: depth + 3, mode: 'branch' });
+                frontier.push({ ...pR, width: 3, depth: depth + 3, mode: 'branch' });
+              }
+            }
+            return ante;
+          }
+        }
+
+        let room = this.attachRoomAtPort(tipX, tipY, dir, corrW, parentId, primaryShape, attachMode, rng, depth, isCollapsed);
+        if (!room) {
+          for (const fallback of ['square', 'rect', 'octagon', 'dead_end_shrine']) {
+            const fbMode = this.shapeSupportsFlush(fallback) ? attachMode : 'center';
+            room = this.attachRoomAtPort(tipX, tipY, dir, corrW, parentId, fallback, fbMode, rng, depth, isCollapsed);
+            if (room) break;
+          }
+        }
+        if (!room) {
+          // Turn 90 degrees when straight-ahead placement hits a margin
+          if (depth < 6) {
+            const half = (corrW - 1) >> 1;
+            for (const turn of [(dir + 1) % 4, (dir + 3) % 4]) {
+              frontier.push({
+                x: tipX + DIR_DX[turn] * half,
+                y: tipY + DIR_DY[turn] * half,
+                dir: turn,
+                width: 3,
+                parentId,
+                depth: depth + 1,
+                mode: 'side',
+              });
+            }
+          }
+          return null;
+        }
+
+        if (room.shape === 'dead_end_shrine' || depth >= 7) return room;
+
+        // Enqueue opposite exit (honoring point-symmetric flush pairing or mirror-symmetric center!)
+        const oppPort = this.getWallPort(room, dir, 3, room.oppAttach);
+        this.markOrnateThreshold(oppPort.x, oppPort.y, dir, 3);
+        frontier.push({ ...oppPort, width: 3, depth: depth + 1, mode: 'branch' });
+
+        // For center-attached rooms, enqueue centered side exits for balanced architectural branching
+        if (room.attachMode === 'center') {
+          const leftDir = (dir + 3) % 4;
+          const rightDir = (dir + 1) % 4;
+          const pL = this.getWallPort(room, leftDir, 3, 'center');
+          const pR = this.getWallPort(room, rightDir, 3, 'center');
+          frontier.push({ ...pL, width: 3, depth: depth + 1, mode: 'branch' });
+          frontier.push({ ...pR, width: 3, depth: depth + 1, mode: 'branch' });
+        }
+        return room;
+      }
+
+      // Connect 1-2 pairs of distant rooms via clean straight or L-corner 3-wide corridors
+      addArchitecturalLoops(rng) {
+        let loopsAdded = 0;
+        const targetLoops = 1 + Math.floor(rng() * 2); // 1 or 2 loops
+        for (let i = 0; i < this.rooms.length && loopsAdded < targetLoops; i++) {
+          for (let j = i + 2; j < this.rooms.length && loopsAdded < targetLoops; j++) {
+            const a = this.rooms[i];
+            const b = this.rooms[j];
+            if (Math.abs(a.depth - b.depth) < 1) continue;
+
+            // Try straight horizontal or vertical aligned center/flush connection
+            if (Math.abs(a.cy - b.cy) <= 2 && Math.abs(a.cx - b.cx) >= 14) {
+              const dir = b.cx > a.cx ? 1 : 3;
+              const pa = this.getWallPort(a, dir, 3, 'center');
+              const pb = this.getWallPort(b, (dir + 2) % 4, 3, 'center');
+              if (pa.y === pb.y) {
+                const len = Math.abs(pb.x - pa.x) - 1;
+                if (len >= 5 && len <= 22) {
+                  const dx = DIR_DX[dir];
+                  const minX = Math.min(pa.x + dx, pb.x - dx);
+                  const maxX = Math.max(pa.x + dx, pb.x - dx);
+                  if (this.canPlaceArea(minX, pa.y - 1, maxX, pa.y + 1, a.id, pa.x, pa.y, 4, b.id, pb.x, pb.y)) {
+                    const sid = this.nextStructId++;
+                    for (let cx = minX; cx <= maxX; cx++) {
+                      for (let off = -1; off <= 1; off++) {
+                        this.carveTile(cx, pa.y + off, sid, { isCorridor: true });
+                      }
+                    }
+                    this.corridors.push({ id: sid, x1: minX, y1: pa.y, x2: maxX, y2: pa.y, dir, length: len, width: 3 });
+                    this.markOrnateThreshold(pa.x, pa.y, dir, 3);
+                    this.markOrnateThreshold(pb.x, pb.y, (dir + 2) % 4, 3);
+                    loopsAdded++;
+                  }
+                }
+              }
+            } else if (Math.abs(a.cx - b.cx) <= 2 && Math.abs(a.cy - b.cy) >= 14) {
+              const dir = b.cy > a.cy ? 2 : 0;
+              const pa = this.getWallPort(a, dir, 3, 'center');
+              const pb = this.getWallPort(b, (dir + 2) % 4, 3, 'center');
+              if (pa.x === pb.x) {
+                const len = Math.abs(pb.y - pa.y) - 1;
+                if (len >= 5 && len <= 22) {
+                  const dy = DIR_DY[dir];
+                  const minY = Math.min(pa.y + dy, pb.y - dy);
+                  const maxY = Math.max(pa.y + dy, pb.y - dy);
+                  if (this.canPlaceArea(pa.x - 1, minY, pa.x + 1, maxY, a.id, pa.x, pa.y, 4, b.id, pb.x, pb.y)) {
+                    const sid = this.nextStructId++;
+                    for (let cy = minY; cy <= maxY; cy++) {
+                      for (let off = -1; off <= 1; off++) {
+                        this.carveTile(pa.x + off, cy, sid, { isCorridor: true });
+                      }
+                    }
+                    this.corridors.push({ id: sid, x1: pa.x, y1: minY, x2: pa.x, y2: maxY, dir, length: len, width: 3 });
+                    this.markOrnateThreshold(pa.x, pa.y, dir, 3);
+                    this.markOrnateThreshold(pb.x, pb.y, (dir + 2) % 4, 3);
+                    loopsAdded++;
+                  }
+                }
               }
             }
           }
-          const nextRoom = remaining.splice(bestIdx, 1)[0];
-          this.carveCorridor(bestParent.cx, bestParent.cy, nextRoom.cx, nextRoom.cy, rng);
-          connected.push(nextRoom);
         }
+      }
 
-        // Add 1-2 extra loop corridors for branching routes
-        if (this.rooms.length >= 4) {
-          const loops = 1 + Math.floor(rng() * 2);
-          for (let l = 0; l < loops; l++) {
-            const a = this.rooms[Math.floor(rng() * this.rooms.length)];
-            const b = this.rooms[Math.floor(rng() * this.rooms.length)];
-            if (a !== b) {
-              this.carveCorridor(a.cx, a.cy, b.cx, b.cy, rng);
+      // Add a symmetric pair of parallel double doors entering one wide wall if free
+      tryAddDoubleDoorPair(rng) {
+        for (const room of this.rooms) {
+          if (room.w < 13 || room.shape === 'plus_hub' || room.shape === 'ring_chamber') continue;
+          const dir = rng() < 0.5 ? 0 : 2;
+          const dy = DIR_DY[dir];
+          const wy = dir === 0 ? room.y : room.y + room.h - 1;
+          const offset = 3;
+          // Check that neither door slot already has a corridor and that a 5-tile twin stub fits cleanly
+          const xL = room.cx - offset;
+          const xR = room.cx + offset;
+          if (this.getTile(xL, wy + dy) === TILE.FLOOR || this.getTile(xR, wy + dy) === TILE.FLOOR) continue;
+          const stubLen = 5;
+          const sy0 = dir === 0 ? wy - stubLen : wy + 1;
+          const sy1 = dir === 0 ? wy - 1 : wy + stubLen;
+          if (this.canPlaceArea(xL - 1, sy0, xR + 1, sy1, room.id, room.cx, wy, room.w >> 1)) {
+            const sid = this.nextStructId++;
+            for (let sy = sy0; sy <= sy1; sy++) {
+              for (let ox = -1; ox <= 1; ox++) {
+                this.carveTile(xL + ox, sy, sid, { isCorridor: true });
+                this.carveTile(xR + ox, sy, sid, { isCorridor: true });
+              }
             }
+            // Crossbar connecting both twin doors into a grand symmetric double-door foyer
+            const barY = dir === 0 ? sy0 + 1 : sy1 - 1;
+            for (let bx = xL - 1; bx <= xR + 1; bx++) {
+              for (let by = barY - 1; by <= barY + 1; by++) {
+                this.carveTile(bx, by, sid, { isCorridor: true });
+              }
+            }
+            this.corridors.push({ id: sid, x1: xL, y1: sy0, x2: xL, y2: sy1, dir, length: stubLen, width: 3 });
+            this.corridors.push({ id: sid, x1: xR, y1: sy0, x2: xR, y2: sy1, dir, length: stubLen, width: 3 });
+            this.markOrnateThreshold(xL, wy, dir, 3);
+            this.markOrnateThreshold(xR, wy, dir, 3);
+            return;
           }
         }
+      }
 
-        // Build 3-tile stone shell around floors and assign stone styles & heights
+      capDanglingCorridors(rng) {
+        for (const corr of this.corridors) {
+          if (corr.isCollapsed) continue;
+          const dx = DIR_DX[corr.dir];
+          const dy = DIR_DY[corr.dir];
+          // Check if far tip (corr.x2, corr.y2) continues straight or branches left/right
+          const ahead = this.getTile(corr.x2 + dx, corr.y2 + dy);
+          if (ahead === TILE.FLOOR) continue;
+          const half = (corr.width - 1) >> 1;
+          const lDir = (corr.dir + 3) % 4;
+          const rDir = (corr.dir + 1) % 4;
+          const sideL = this.getTile(corr.x2 + DIR_DX[lDir] * (half + 1), corr.y2 + DIR_DY[lDir] * (half + 1));
+          const sideR = this.getTile(corr.x2 + DIR_DX[rDir] * (half + 1), corr.y2 + DIR_DY[rDir] * (half + 1));
+          if (sideL === TILE.FLOOR || sideR === TILE.FLOOR) continue;
+
+          this.attachRoomAtPort(corr.x2, corr.y2, corr.dir, corr.width, corr.id, 'dead_end_shrine', 'center', rng, corr.depth + 1, false);
+        }
+      }
+
+      buildStoneShell() {
         for (let y = 0; y < this.height; y++) {
           for (let x = 0; x < this.width; x++) {
-            if (this.getTile(x, y) === TILE.FLOOR) continue;
+            if (this.getTile(x, y) !== TILE.VOID) continue;
             let minChebyshev = 99;
             let nearRoom = false;
             let nearCorridor = false;
+            let nearCollapsed = false;
+            let nearDistant = false;
+            let nearHub = false;
+            let nearDoor = false;
 
             for (let dy = -3; dy <= 3; dy++) {
               for (let dx = -3; dx <= 3; dx++) {
@@ -804,6 +1612,10 @@
                     const ni = this.idx(nx, ny);
                     if (this.roomFloorMask[ni]) nearRoom = true;
                     if (this.corridorMask[ni]) nearCorridor = true;
+                    if (this.collapsedMask[ni]) nearCollapsed = true;
+                    if (this.distantMask[ni]) nearDistant = true;
+                    if (this.hubMask[ni]) nearHub = true;
+                    if (this.ornateDoorMask[ni]) nearDoor = true;
                   }
                 }
               }
@@ -813,175 +1625,103 @@
               const i = this.idx(x, y);
               this.tiles[i] = TILE.WALL;
 
-              if (nearRoom && nearCorridor) {
-                // Carved ornate entrance framing where corridors meet rooms
-                this.wallStyles[i] = WALL_STYLE.ORNATE;
-                this.heights[i] = WALL_HEIGHTS.ORNATE;
-              } else if (nearCorridor && !nearRoom) {
-                // Lower rough cave rock along corridors
+              if (nearCollapsed && !nearHub) {
+                // Rough cave rock ONLY in collapsed side branches
                 this.wallStyles[i] = WALL_STYLE.ROUGH;
                 this.heights[i] = minChebyshev === 1 ? WALL_HEIGHTS.ROUGH : WALL_HEIGHTS.ROOM;
-              } else {
-                // Room walls inherit room stone style with deterministic moss/crack accents
-                const nearestRoom = this.findNearestRoom(x, y);
-                let style = nearestRoom ? nearestRoom.style : WALL_STYLE.PLAIN;
+              } else if ((nearRoom && nearCorridor) || nearHub || nearDoor) {
+                // Carved/ornate stone around doorways and hub rooms
+                this.wallStyles[i] = WALL_STYLE.ORNATE;
+                this.heights[i] = WALL_HEIGHTS.ORNATE;
+              } else if (nearDistant) {
+                // Mossy & cracked stone more common at dead ends and far from start
                 const hVal = hash2D(x, y, this.seed + 19);
-                if (style === WALL_STYLE.PLAIN && hVal > 0.82) style = WALL_STYLE.CRACKED;
-                else if (style === WALL_STYLE.PLAIN && hVal < 0.14) style = WALL_STYLE.MOSSY;
+                this.wallStyles[i] = hVal < 0.5 ? WALL_STYLE.MOSSY : WALL_STYLE.CRACKED;
+                this.heights[i] = minChebyshev === 3 ? WALL_HEIGHTS.OUTER : WALL_HEIGHTS.ROOM;
+              } else {
+                // Clean plain brick for main chambers & corridors with rare aged joints
+                const hVal = hash2D(x, y, this.seed + 19);
+                let style = WALL_STYLE.PLAIN;
+                if (hVal > 0.88) style = WALL_STYLE.CRACKED;
+                else if (hVal < 0.08) style = WALL_STYLE.MOSSY;
                 this.wallStyles[i] = style;
                 this.heights[i] = minChebyshev === 3 ? WALL_HEIGHTS.OUTER : WALL_HEIGHTS.ROOM;
               }
             }
           }
         }
-
-        // Decorate rooms with sparse round pillars & half-height low walls (>= 3 tiles clear of walls)
-        this.decorateStartRoom(startRoom);
-        for (let i = 1; i < this.rooms.length; i++) {
-          this.decorateRoom(this.rooms[i], rng, i);
-        }
-
-        // Guarantee spawn tile and surrounding 3x3 are open floor
-        const sx = startRoom.cx;
-        const sy = startRoom.cy;
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const idx = this.idx(sx + dx, sy + dy);
-            this.tiles[idx] = TILE.FLOOR;
-            this.heights[idx] = 0;
-            this.wallStyles[idx] = 0;
-          }
-        }
-        this.spawn = { x: sx + 0.5, y: sy + 0.5 };
-
-        this.ensureConnectivityAndStats();
-        this.placeWallTorches(rng);
       }
 
-      findNearestRoom(x, y) {
+      placeBiggestRoomCenterpiece(rng) {
         let best = null;
-        let bestD = Infinity;
+        let bestCount = -1;
         for (const r of this.rooms) {
-          const cx = clamp(x, r.x, r.x + r.w - 1);
-          const cy = clamp(y, r.y, r.y + r.h - 1);
-          const d = (x - cx) ** 2 + (y - cy) ** 2;
-          if (d < bestD) {
-            bestD = d;
+          if (r.isStart || r.shape === 'ring_chamber') continue;
+          if (this.getTile(r.cx, r.cy) !== TILE.FLOOR) continue;
+          if (r.floorTiles > bestCount) {
+            bestCount = r.floorTiles;
             best = r;
           }
         }
-        return best;
-      }
-
-      hasFloorClearance(cx, cy, radius) {
-        for (let dy = -radius; dy <= radius; dy++) {
-          for (let dx = -radius; dx <= radius; dx++) {
-            if (this.getTile(cx + dx, cy + dy) !== TILE.FLOOR) return false;
-          }
-        }
-        return true;
-      }
-
-      setWall(x, y, height, style = WALL_STYLE.PLAIN) {
-        if (!this.inBounds(x, y)) return;
-        const i = this.idx(x, y);
-        this.tiles[i] = TILE.WALL;
-        this.heights[i] = height;
-        this.wallStyles[i] = style;
-      }
-
-      decorateStartRoom(room) {
-        // Place sparse round stone pillars at >= 3 tiles from all room walls
-        const candidates = [
-          [room.x + 3, room.y + 3],
-          [room.x + room.w - 4, room.y + 3],
-        ];
-        const valid = candidates.filter(([px, py]) =>
-          px >= room.x + 3 && px <= room.x + room.w - 4 &&
-          py >= room.y + 3 && py <= room.y + room.h - 4 &&
-          Math.abs(px - room.cx) >= 2 &&
-          this.hasFloorClearance(px, py, 3)
-        );
-        for (const [px, py] of valid) {
-          this.setWall(px, py, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
+        if (!best) best = this.rooms[0];
+        if (best && this.getTile(best.cx, best.cy) === TILE.FLOOR) {
+          this.centerpiece = {
+            x: best.cx,
+            y: best.cy,
+            type: rng() < 0.5 ? 'stairs' : 'altar',
+          };
         }
       }
 
-      decorateRoom(room, rng, roomIndex) {
-        // Sparse regular pillars only in big rooms (>= 11x8), always >= 3 tiles clear of walls
-        if (room.w >= 11 && room.h >= 8) {
-          const pts = [];
-          const leftX = room.x + 3;
-          const rightX = room.x + room.w - 4;
-          const topY = room.y + 3;
-          const botY = room.y + room.h - 4;
-
-          if (rightX - leftX >= 4) {
-            pts.push([leftX, topY], [rightX, topY]);
-            if (botY - topY >= 4) {
-              pts.push([leftX, botY], [rightX, botY]);
-            }
-          }
-          const verified = pts.filter(([px, py]) => this.hasFloorClearance(px, py, 3));
-          for (const [px, py] of verified) {
-            this.setWall(px, py, WALL_HEIGHTS.PILLAR, WALL_STYLE.PILLAR);
-          }
-        }
-
-        // Half-height low wall segment with >= 3-tile-wide doorway gap in very large rooms without pillars
-        if (roomIndex % 2 === 1 && room.w >= 13 && room.h >= 9 && rng() < 0.65) {
-          const ly = room.cy;
-          const doorHalf = 1; // >= 3-tile wide gap (doorX-1, doorX, doorX+1)
-          const doorX = room.cx;
-          const minX = room.x + 3;
-          const maxX = room.x + room.w - 4;
-          const placements = [];
-          for (let lx = minX; lx <= maxX; lx++) {
-            if (Math.abs(lx - doorX) > doorHalf && this.hasFloorClearance(lx, ly, 3)) {
-              placements.push(lx);
-            }
-          }
-          for (const lx of placements) {
-            this.setWall(lx, ly, WALL_HEIGHTS.LOW, WALL_STYLE.LOW);
-          }
-        }
-      }
-
-      placeWallTorches(rng) {
-        // Collect candidate north-wall faces inside rooms (wall at (x,y) with floor at (x,y+1) and h >= 2)
-        const candidates = [];
+      placeSymmetricTorches(rng) {
+        // Place symmetric mirrored pairs of wall torches on north-facing room walls
         for (const room of this.rooms) {
+          if (this.torches.length >= 16) break;
+          if (room.isCollapsed) continue;
           const wy = room.y - 1;
           if (wy < 1) continue;
-          for (let wx = room.x + 1; wx < room.x + room.w - 1; wx++) {
-            const i = this.idx(wx, wy);
-            if (
-              this.tiles[i] === TILE.WALL &&
-              this.heights[i] >= 2 &&
-              this.getTile(wx, wy + 1) === TILE.FLOOR &&
-              this.wallStyles[i] !== WALL_STYLE.ROUGH
-            ) {
-              const isOrnate = this.wallStyles[i] === WALL_STYLE.ORNATE;
-              const isCenter = Math.abs(wx - room.cx) <= 1;
-              candidates.push({ x: wx, y: wy, priority: (room.isStart ? 3 : 0) + (isOrnate ? 2 : 0) + (isCenter ? 1 : 0) + rng() * 0.5 });
-            }
-          }
-        }
 
-        candidates.sort((a, b) => b.priority - a.priority);
-        for (const c of candidates) {
-          if (this.torches.length >= 14) break;
-          let tooClose = false;
-          for (const t of this.torches) {
-            if (Math.hypot(t.x - c.x, t.y - c.y) < 6) {
-              tooClose = true;
-              break;
+          // Center-symmetric offsets from room.cx
+          const candidateOffsets = room.shape === 'dead_end_shrine'
+            ? [1, 2]
+            : room.w >= 11 ? [2, 3, 4] : [2, 1];
+
+          let placedPair = false;
+          for (const off of candidateOffsets) {
+            const xL = room.cx - off;
+            const xR = room.cx + off;
+            if (xL < room.x || xR >= room.x + room.w) continue;
+            const okL = this.getTile(xL, wy) === TILE.WALL && this.getHeight(xL, wy) >= 2 && this.getTile(xL, wy + 1) === TILE.FLOOR;
+            const okR = this.getTile(xR, wy) === TILE.WALL && this.getHeight(xR, wy) >= 2 && this.getTile(xR, wy + 1) === TILE.FLOOR;
+            if (!okL || !okR) continue;
+
+            let tooClose = false;
+            for (const t of this.torches) {
+              if (Math.hypot(t.x - xL, t.y - wy) < 5 || Math.hypot(t.x - xR, t.y - wy) < 5) {
+                tooClose = true;
+                break;
+              }
             }
+            if (tooClose) continue;
+
+            const phase = rng() * Math.PI * 2;
+            const tL = { x: xL, y: wy, phase };
+            const tR = { x: xR, y: wy, phase };
+            this.torches.push(tL, tR);
+            this.torchLookup.set(this.idx(xL, wy), tL);
+            this.torchLookup.set(this.idx(xR, wy), tR);
+            placedPair = true;
+            break;
           }
-          if (!tooClose) {
-            const torch = { x: c.x, y: c.y, phase: rng() * Math.PI * 2 };
-            this.torches.push(torch);
-            this.torchLookup.set(this.idx(c.x, c.y), torch);
+
+          // Fallback single centered torch for narrow shrines/rooms if pair couldn't mount
+          if (!placedPair && room.shape === 'dead_end_shrine') {
+            const xC = room.cx;
+            if (this.getTile(xC, wy) === TILE.WALL && this.getHeight(xC, wy) >= 2 && this.getTile(xC, wy + 1) === TILE.FLOOR) {
+              const tC = { x: xC, y: wy, phase: rng() * Math.PI * 2 };
+              this.torches.push(tC);
+              this.torchLookup.set(this.idx(xC, wy), tC);
+            }
           }
         }
       }
@@ -1552,7 +2292,18 @@
             }
           }
 
-          // 2b. Player & entities standing in row gy
+          // 2b. Bright centerpiece (stairs '>' or altar '+') & player standing in row gy
+          if (map.centerpiece && gy === map.centerpiece.y) {
+            const cp = map.centerpiece;
+            const cVis = map.visibility[map.idx(cp.x, cp.y)];
+            if (cVis > 0.05) {
+              const cpCol = cp.type === 'stairs' ? PALETTE.centerStairs : PALETTE.centerAltar;
+              const cpChar = cp.type === 'stairs' ? '>' : '+';
+              const qCp = this.quantizeBrightness(Math.max(0.45, cVis));
+              this.drawCell(cpChar, shadeColor(cpCol, qCp, 0), 1, offsetX + cp.x * CELL_W, offsetY + cp.y * CELL_H, 9, true);
+            }
+          }
+
           if (gy === playerRow) {
             this.drawPlayer(player, offsetX, offsetY, time);
           }
@@ -1922,6 +2673,7 @@
       globalThis.__TEST_EXPORTS__.TILE = TILE;
       globalThis.__TEST_EXPORTS__.WALL_HEIGHTS = WALL_HEIGHTS;
       globalThis.__TEST_EXPORTS__.WALL_STYLE = WALL_STYLE;
+      globalThis.__TEST_EXPORTS__.ROOM_SHAPES = ROOM_SHAPES;
       globalThis.__TEST_EXPORTS__.MAP_W = MAP_W;
       globalThis.__TEST_EXPORTS__.MAP_H = MAP_H;
       globalThis.__TEST_EXPORTS__.PLAYER_SPEED = PLAYER_SPEED;
