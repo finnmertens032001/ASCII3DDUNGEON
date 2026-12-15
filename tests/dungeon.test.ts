@@ -13,6 +13,9 @@ function loadGameClasses() {
   const sandbox: Record<string, any> = {
     Math,
     Uint8Array,
+    Int16Array,
+    Uint16Array,
+    Int32Array,
     Float32Array,
     Number,
     String,
@@ -21,6 +24,33 @@ function loadGameClasses() {
     Array,
     Infinity,
     NaN,
+    performance,
+    window: { devicePixelRatio: 1, innerWidth: 800, innerHeight: 600 },
+    document: {
+      createElement(tag: string) {
+        if (tag !== 'canvas') return {};
+        let width = 0;
+        let height = 0;
+        return {
+          get width() { return width; },
+          set width(v: number) { width = v; },
+          get height() { return height; },
+          set height(v: number) { height = v; },
+          _lastImageData: null as any,
+          getContext() {
+            const self = this;
+            return {
+              createImageData(w: number, h: number) {
+                return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+              },
+              putImageData(img: any) {
+                self._lastImageData = img;
+              },
+            };
+          },
+        };
+      },
+    },
     globalThis: { __TEST_EXPORTS__: exportsObj },
   };
   vm.runInNewContext(match[1], sandbox);
@@ -30,6 +60,8 @@ function loadGameClasses() {
 const {
   DungeonMap,
   Player,
+  EntityManager,
+  ENEMY_TYPES,
   TILE,
   WALL_HEIGHTS,
   WALL_STYLE,
@@ -38,21 +70,48 @@ const {
   MAP_H,
   PLAYER_SPEED,
   PLAYER_RADIUS,
+  PLAYER_START_HP,
+  PLAYER_START_MANA,
+  PLAYER_HP_PER_LEVEL,
+  PLAYER_MANA_PER_LEVEL,
+  PLAYER_DEATH_EXP_PENALTY,
+  SPARK_MANA_COST,
+  ENEMY_SLEEP_DIST,
+  SPAWN_RAT_MIN,
+  SPAWN_RAT_MAX,
+  SPAWN_GHOST_MIN,
+  SPAWN_GHOST_MAX,
+  SPAWN_MIN_PLAYER_DIST,
   DEFAULT_SETTINGS,
   RESOLUTION_PRESETS,
+  ASPECT_RATIOS,
+  CELL_W,
+  CELL_H,
   computeVirtualViewport,
   computeAdaptiveLightRadius,
+  clientToWorldCoords,
   COLOR_STRINGS,
   sanitizeSettings,
+  KNIFE_SWING_DURATION,
+  KNIFE_SWING_RADIUS,
+  KNIFE_LUNGE_DIST,
+  KNIFE_SWING_GLYPHS,
+  SPELL_TYPES,
+  SPELL_TYPE_LIST,
+  SPELL_RAY_COUNT,
+  MAX_CAST_LIGHTS,
+  PLAYER_WALL_PEEK_RADIUS_PX,
+  ENEMY_WALL_PEEK_RADIUS_PX,
+  AsciiRenderer,
 } = loadGameClasses();
 
-test('seeded 80x56 architectural dungeon is deterministic with varied wall styles, heights, torches, and centerpiece', () => {
+test('seeded 140x100 architectural dungeon is deterministic with varied wall styles, heights, torches, and centerpiece', () => {
   const mapA = new DungeonMap(MAP_W, MAP_H, 48291);
   const mapB = new DungeonMap(MAP_W, MAP_H, 48291);
   const mapC = new DungeonMap(MAP_W, MAP_H, 99123);
 
-  assert.equal(mapA.width, 80);
-  assert.equal(mapA.height, 56);
+  assert.equal(mapA.width, 140);
+  assert.equal(mapA.height, 100);
   assert.ok(PLAYER_RADIUS <= 0.23, `Expected snug player hitbox <= 0.23, got ${PLAYER_RADIUS}`);
   assert.deepEqual(Array.from(mapA.tiles), Array.from(mapB.tiles));
   assert.deepEqual(Array.from(mapA.heights), Array.from(mapB.heights));
@@ -100,7 +159,7 @@ test('all rooms are odd-sized and mirror-symmetric, corridors are straight odd w
     assert.equal(map.rooms[0].shape, 'plus_hub', 'Starting room must be plus_hub');
 
     const ratio = map.walkableCount / (MAP_W * MAP_H);
-    assert.ok(ratio >= 0.20 && ratio <= 0.46, `Expected architectural floor density ~20-46% for seed ${seed}, got ${(ratio * 100).toFixed(1)}%`);
+    assert.ok(ratio >= 0.20 && ratio <= 0.26, `Expected architectural floor density 20-26% for seed ${seed}, got ${(ratio * 100).toFixed(1)}%`);
 
     for (const r of map.rooms) {
       seenShapes.add(r.shape);
@@ -282,9 +341,617 @@ test('virtual resolution presets, aspect ratio, integer scaling, color LUT, and 
   assert.equal(COLOR_STRINGS.length, 32 * 4 * 32);
   assert.match(COLOR_STRINGS[0], /^rgb\(\d+,\d+,\d+\)$/);
 
-  // Settings sanitizer rejects invalid values safely
-  const sanitized = sanitizeSettings({ resolutionPreset: '999x999', glowMode: 'ultra', crtEnabled: false });
+  // Settings sanitizer rejects invalid values safely and preserves combat options
+  const sanitized = sanitizeSettings({
+    resolutionPreset: '999x999',
+    glowMode: 'ultra',
+    crtEnabled: false,
+    showDamageNumbers: false,
+    screenShake: false,
+  });
   assert.equal(sanitized.resolutionPreset, '800x600');
   assert.equal(sanitized.glowMode, 'high');
   assert.equal(sanitized.crtEnabled, false);
+  assert.equal(sanitized.showDamageNumbers, false);
+  assert.equal(sanitized.screenShake, false);
+  assert.equal(DEFAULT_SETTINGS.showDamageNumbers, true);
+  assert.equal(DEFAULT_SETTINGS.screenShake, true);
 });
+
+test('player stats, out-of-combat regen, level-up scaling, and respawn EXP penalty behave as tuned', () => {
+  const player = new Player(10, 10);
+  assert.equal(player.level, 1);
+  assert.equal(player.hp, PLAYER_START_HP);
+  assert.equal(player.maxHp, PLAYER_START_HP);
+  assert.equal(player.mana, PLAYER_START_MANA);
+  assert.equal(player.maxMana, PLAYER_START_MANA);
+  assert.equal(player.exp, 0);
+  assert.equal(player.expToNext, 30);
+
+  player.takeDamage(25);
+  assert.equal(player.hp, PLAYER_START_HP - 25);
+
+  // During first 4s after damage, HP should not regen; Mana should regen
+  player.mana = 10;
+  for (let i = 0; i < 40; i++) player.updateStats(0.1);
+  assert.equal(player.hp, PLAYER_START_HP - 25);
+  assert.ok(player.mana > 20, `Expected mana regeneration, got ${player.mana}`);
+
+  // After delay + interval (total ~8s more), HP regenerates slowly
+  for (let i = 0; i < 80; i++) player.updateStats(0.1);
+  assert.ok(player.hp > PLAYER_START_HP - 25, `Expected slow out-of-combat HP regen, got ${player.hp}`);
+
+  // Level up grants +maxHp, +maxMana, full heal, and scales next EXP target
+  player.mana = 5;
+  const leveled = player.addExp(40);
+  assert.equal(leveled, true);
+  assert.equal(player.level, 2);
+  assert.equal(player.maxHp, PLAYER_START_HP + PLAYER_HP_PER_LEVEL);
+  assert.equal(player.maxMana, PLAYER_START_MANA + PLAYER_MANA_PER_LEVEL);
+  assert.equal(player.hp, player.maxHp);
+  assert.equal(player.mana, player.maxMana);
+  assert.equal(player.exp, 10);
+  assert.ok(player.expToNext > 30);
+
+  // Respawn keeps level, restores HP/Mana, and deducts 25% of current EXP
+  player.hp = 0;
+  player.exp = 40;
+  player.respawnAt(12, 12);
+  assert.equal(player.level, 2);
+  assert.equal(player.hp, player.maxHp);
+  assert.equal(player.mana, player.maxMana);
+  assert.equal(player.exp, Math.floor(40 * (1 - PLAYER_DEATH_EXP_PENALTY)));
+});
+
+test('enemies spawn outside start room and >= 15 tiles away, knife obeys wall raycasts, spark consumes mana, and distant enemies sleep', () => {
+  const map = new DungeonMap(MAP_W, MAP_H, 48291);
+  const player = new Player(map.spawn.x, map.spawn.y);
+  map.updateFogOfWar(player.x, player.y, true, 11.5);
+
+  const entities = new EntityManager();
+  entities.spawnAll(map, player, 11.5, map.seed);
+
+  let ratCount = 0;
+  let ghostCount = 0;
+  const start = map.rooms[0];
+  for (const e of entities.enemies) {
+    if (!e.active) continue;
+    if (e.typeId === 0) ratCount++;
+    else if (e.typeId === 1) ghostCount++;
+
+    const dist = Math.hypot(e.x - player.x, e.y - player.y);
+    assert.ok(dist >= SPAWN_MIN_PLAYER_DIST, `Enemy spawned too close: ${dist}`);
+    const insideStart =
+      e.x >= start.x && e.x < start.x + start.w &&
+      e.y >= start.y && e.y < start.y + start.h;
+    assert.equal(insideStart, false, 'Enemy must never spawn in start room');
+  }
+  assert.ok(ratCount >= SPAWN_RAT_MIN && ratCount <= SPAWN_RAT_MAX, `Expected ${SPAWN_RAT_MIN}-${SPAWN_RAT_MAX} rats, got ${ratCount}`);
+  assert.ok(ghostCount >= SPAWN_GHOST_MIN && ghostCount <= SPAWN_GHOST_MAX, `Expected ${SPAWN_GHOST_MIN}-${SPAWN_GHOST_MAX} ghosts, got ${ghostCount}`);
+  assert.equal(ENEMY_TYPES[0].passWalls, false);
+  assert.equal(ENEMY_TYPES[1].passWalls, true);
+
+  // Sleep & active counts update properly
+  entities.update(1 / 60, player, map, DEFAULT_SETTINGS);
+  assert.ok(entities.asleepCount > 0, 'Expected distant dungeon enemies beyond 30 tiles to sleep');
+
+  // Verify knife attack hits nearby enemy in front arc and ignores enemy behind solid wall
+  const cleanEntities = new EntityManager();
+  player.setFacing(1, 0);
+  const hitRat = cleanEntities.spawnEnemyAt(0, player.x + 1.0, player.y);
+  assert.ok(hitRat);
+  const startHp = hitRat.hp;
+
+  // Find a wall tile adjacent to a floor tile to test wall raycast blocking
+  let wallTestX = -1;
+  let wallTestY = -1;
+  for (let y = 2; y < map.height - 2 && wallTestX === -1; y++) {
+    for (let x = 2; x < map.width - 3; x++) {
+      if (map.getTile(x, y) === TILE.FLOOR && map.getTile(x + 1, y) === TILE.WALL) {
+        wallTestX = x;
+        wallTestY = y;
+        break;
+      }
+    }
+  }
+  assert.ok(wallTestX !== -1);
+  const pWall = new Player(wallTestX + 0.5, wallTestY + 0.5);
+  pWall.setFacing(1, 0);
+  const blockedRat = cleanEntities.spawnEnemyAt(0, wallTestX + 1.45, wallTestY + 0.5);
+  assert.ok(blockedRat);
+  const blockedHpBefore = blockedRat.hp;
+  cleanEntities.performKnifeAttack(pWall, map, true);
+  assert.equal(blockedRat.hp, blockedHpBefore, 'Knife attack must not pass through solid walls');
+
+  // Direct open-floor knife attack damages rat in front
+  cleanEntities.performKnifeAttack(player, map, true);
+  assert.ok(hitRat.hp < startHp, 'Knife attack should damage unblocked rat in front arc');
+
+  // Spark projectile spends mana and fails gracefully when mana is empty
+  player.mana = SPARK_MANA_COST;
+  const castOk = cleanEntities.castSpark(player);
+  assert.equal(castOk, true);
+  assert.equal(player.mana, 0);
+  player.sparkCooldown = 0;
+  const castEmpty = cleanEntities.castSpark(player);
+  assert.equal(castEmpty, false);
+  assert.ok(ENEMY_SLEEP_DIST >= 30);
+});
+
+test('clientToWorldCoords maps all 4 edges accurately across presets, aspect ratios, integer scaling, and DPR', () => {
+  assert.equal(DEFAULT_SETTINGS.aimLine, true);
+  assert.equal(sanitizeSettings({ aimLine: false }).aimLine, false);
+  assert.equal(sanitizeSettings({ aimLine: 'yes' }).aimLine, true);
+
+  const windowCases = [
+    { winW: 1280, winH: 720, dpr: 1 },
+    { winW: 1920, winH: 1080, dpr: 1 },
+    { winW: 1600, winH: 900, dpr: 2 },
+    { winW: 900, winH: 1200, dpr: 1 },
+  ];
+
+  const camX = 42.3;
+  const camY = 31.7;
+
+  for (const win of windowCases) {
+    for (const preset of RESOLUTION_PRESETS) {
+      for (const aspect of ASPECT_RATIOS) {
+        for (const intScale of [false, true]) {
+          const vp = computeVirtualViewport(preset, aspect, win.winW, win.winH, win.dpr, intScale);
+          const rect = { left: 0, top: 0, width: win.winW, height: win.winH };
+          const offsetX = Math.round(vp.virtualW * 0.5 - camX * CELL_W);
+          const offsetY = Math.round(vp.virtualH * 0.5 - camY * CELL_H);
+
+          // Test all 4 virtual screen edges mapped back through CSS window coordinates
+          const edgeCssX0 = ((vp.dstX / vp.canvasW) * win.winW);
+          const edgeCssX1 = (((vp.dstX + vp.dstW) / vp.canvasW) * win.winW);
+          const edgeCssY0 = ((vp.dstY / vp.canvasH) * win.winH);
+          const edgeCssY1 = (((vp.dstY + vp.dstH) / vp.canvasH) * win.winH);
+
+          const corners = [
+            { cx: edgeCssX0, cy: edgeCssY0, expVx: 0, expVy: 0 },
+            { cx: edgeCssX1, cy: edgeCssY0, expVx: vp.virtualW, expVy: 0 },
+            { cx: edgeCssX0, cy: edgeCssY1, expVx: 0, expVy: vp.virtualH },
+            { cx: edgeCssX1, cy: edgeCssY1, expVx: vp.virtualW, expVy: vp.virtualH },
+          ];
+
+          for (const c of corners) {
+            const res = clientToWorldCoords(c.cx, c.cy, rect, vp, camX, camY);
+            assert.ok(Math.abs(res.vx - c.expVx) < 1e-4, `${preset} ${aspect} vx mismatch: ${res.vx} vs ${c.expVx}`);
+            assert.ok(Math.abs(res.vy - c.expVy) < 1e-4, `${preset} ${aspect} vy mismatch: ${res.vy} vs ${c.expVy}`);
+
+            // Reproject world coords back to virtual pixel -> exact match, so Spark aimed along world vector hits cursor pixel
+            const reprojVx = offsetX + res.worldX * CELL_W;
+            const reprojVy = offsetY + res.worldY * CELL_H;
+            assert.ok(Math.abs(reprojVx - res.vx) < 1e-4);
+            assert.ok(Math.abs(reprojVy - res.vy) < 1e-4);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('Spark always fires toward cursor and stops on walls/first enemy; Knife swing alternates arc, lunges safely, and emits hit sparks', () => {
+  const map = new DungeonMap(MAP_W, MAP_H, 48291);
+  const player = new Player(map.spawn.x, map.spawn.y);
+  const entities = new EntityManager();
+
+  // Player facing East, cast Spark North-West toward cursor -> fires NW and turns player NW
+  player.setFacing(1, 0);
+  const aimDx = -3.0;
+  const aimDy = -4.0;
+  const ok = entities.castSpark(player, aimDx, aimDy);
+  assert.equal(ok, true);
+  const pr = entities.projectiles[0];
+  assert.equal(pr.active, true);
+  assert.equal(pr.x, player.x);
+  assert.equal(pr.y, player.y);
+  const spd = Math.hypot(pr.vx, pr.vy);
+  assert.ok(Math.abs(pr.vx / spd - (-0.6)) < 1e-5);
+  assert.ok(Math.abs(pr.vy / spd - (-0.8)) < 1e-5);
+  assert.ok(Math.abs(player.facingX - (-0.6)) < 1e-5);
+  assert.ok(Math.abs(player.facingY - (-0.8)) < 1e-5);
+
+  // Spark stops at first enemy hit without piercing to a second enemy behind it
+  player.sparkCooldown = 0;
+  player.mana = 50;
+  const e1 = entities.spawnEnemyAt(0, player.x + 2.0, player.y);
+  const e2 = entities.spawnEnemyAt(0, player.x + 3.8, player.y);
+  assert.ok(e1 && e2);
+  const e2Hp = e2.hp;
+  entities.castSpark(player, 1, 0);
+  for (let step = 0; step < 30; step++) {
+    entities.update(1 / 60, player, map, DEFAULT_SETTINGS);
+  }
+  assert.ok(e1.hp < e1.maxHp || !e1.active, 'Spark should hit first enemy');
+  assert.equal(e2.hp, e2Hp, 'Spark must stop at first enemy hit');
+
+  // Knife swing alternates dir (+1 / -1), creates 7 glyphs, lunges 0.15 tiles without clipping walls, and emits hit sparks
+  const eMelee = entities.spawnEnemyAt(0, player.x, player.y - 1.1);
+  assert.ok(eMelee);
+  player.attackCooldown = 0;
+  const swung1 = entities.performKnifeAttack(player, map, true, 0, -1);
+  assert.equal(swung1, true);
+  assert.equal(entities.knifeSwing.active, true);
+  assert.equal(entities.knifeSwing.slots.length, KNIFE_SWING_GLYPHS);
+  assert.equal(KNIFE_SWING_GLYPHS, 7);
+  assert.ok(KNIFE_SWING_DURATION >= 0.12 && KNIFE_SWING_DURATION <= 0.15);
+  assert.equal(KNIFE_SWING_RADIUS, 1.2);
+  const dir1 = entities.knifeSwing.dir;
+  const startY = player.y;
+
+  // Hit spark particles should have spawned on melee hit
+  let hasHitSpark = false;
+  for (const pt of entities.particles) {
+    if (pt.active) {
+      hasHitSpark = true;
+      break;
+    }
+  }
+  assert.equal(hasHitSpark, true);
+
+  for (let s = 0; s < 12; s++) {
+    entities.update(1 / 60, player, map, DEFAULT_SETTINGS);
+  }
+  assert.equal(entities.knifeSwing.active, false);
+  assert.ok(Math.abs((startY - player.y) - KNIFE_LUNGE_DIST) < 0.02, 'Expected ~0.15 tile micro lunge along swing direction');
+
+  // Next knife swing flips arc direction
+  player.attackCooldown = 0;
+  entities.performKnifeAttack(player, map, true, 0, -1);
+  assert.equal(entities.knifeSwing.dir, -dir1);
+
+  // Lunge pressed directly into a solid wall must never enter solid tiles
+  let wallTestX = -1;
+  let wallTestY = -1;
+  for (let y = 2; y < map.height - 2 && wallTestX === -1; y++) {
+    for (let x = 2; x < map.width - 3; x++) {
+      if (map.getTile(x, y) === TILE.FLOOR && map.getTile(x + 1, y) === TILE.WALL) {
+        wallTestX = x;
+        wallTestY = y;
+        break;
+      }
+    }
+  }
+  const pWall = new Player(wallTestX + 1 - PLAYER_RADIUS - 0.01, wallTestY + 0.5);
+  entities.performKnifeAttack(pWall, map, true, 1, 0);
+  for (let s = 0; s < 12; s++) {
+    entities.update(1 / 60, pWall, map, DEFAULT_SETTINGS);
+  }
+  assert.ok(pWall.x <= wallTestX + 1 - PLAYER_RADIUS + 1e-4, 'Knife lunge must stay blocked by solid walls');
+});
+
+test('spell types have distinct colors, light radii, and strengths; casting and flying spells illuminate open LoS tiles while walls cast shadows', () => {
+  assert.equal(SPELL_TYPE_LIST.length, 4);
+  assert.equal(SPELL_RAY_COUNT, 128);
+  assert.equal(MAX_CAST_LIGHTS, 16);
+
+  const { spark, fire, frost, poison } = SPELL_TYPES;
+  assert.ok(fire && frost && poison && spark);
+
+  // Distinct light radius & strength per spell type
+  assert.ok(poison.lightRadius < spark.lightRadius);
+  assert.ok(spark.lightRadius < frost.lightRadius);
+  assert.ok(frost.lightRadius < fire.lightRadius);
+  assert.ok(poison.lightStrength < spark.lightStrength);
+  assert.ok(spark.lightStrength < frost.lightStrength);
+  assert.ok(frost.lightStrength < fire.lightStrength);
+
+  // Distinct color palettes per spell type
+  const bloomCores = new Set(SPELL_TYPE_LIST.map((s: any) => s.bloomCore));
+  const projColors = new Set(SPELL_TYPE_LIST.map((s: any) => s.projColorId));
+  assert.equal(bloomCores.size, 4);
+  assert.equal(projColors.size, 4);
+
+  const map = new DungeonMap(MAP_W, MAP_H, 48291);
+  // Find a height>=2 wall separating two floor tiles so we can test wall shadow blocking
+  let wallX = -1;
+  let wallY = -1;
+  for (let y = 3; y < map.height - 3 && wallX === -1; y++) {
+    for (let x = 3; x < map.width - 3; x++) {
+      if (
+        map.getTile(x, y) === TILE.WALL &&
+        map.getHeight(x, y) >= 2 &&
+        map.getTile(x - 1, y) === TILE.FLOOR &&
+        map.getTile(x - 2, y) === TILE.FLOOR &&
+        map.getTile(x - 3, y) === TILE.FLOOR &&
+        map.getTile(x + 1, y) === TILE.FLOOR &&
+        map.getTile(x + 1, y - 1) === TILE.WALL &&
+        map.getTile(x + 1, y + 1) === TILE.WALL
+      ) {
+        wallX = x;
+        wallY = y;
+        break;
+      }
+    }
+  }
+  // Fallback: place a floor tile with a 3-tile vertical height>=2 wall if none found naturally
+  if (wallX === -1) {
+    for (let y = 4; y < map.height - 4 && wallX === -1; y++) {
+      for (let x = 5; x < map.width - 4; x++) {
+        if (
+          map.getTile(x, y) === TILE.FLOOR &&
+          map.getTile(x - 1, y) === TILE.FLOOR &&
+          map.getTile(x - 2, y) === TILE.FLOOR &&
+          map.getTile(x - 3, y) === TILE.FLOOR &&
+          map.getTile(x + 1, y) === TILE.FLOOR &&
+          map.getTile(x + 2, y) === TILE.FLOOR
+        ) {
+          wallX = x;
+          wallY = y;
+          for (let dy = -1; dy <= 1; dy++) {
+            const idx = (y + dy) * map.width + x;
+            map.tiles[idx] = TILE.WALL;
+            map.heights[idx] = WALL_HEIGHTS.ROOM;
+          }
+          break;
+        }
+      }
+    }
+  }
+  assert.ok(wallX !== -1, 'Expected a test wall separating two floor regions');
+
+  const p = new Player(wallX - 1.5, wallY + 0.5);
+  p.mana = 100;
+  map.updateFogOfWar(p.x, p.y, true, 10.0);
+
+  // Cast Fire toward the wall
+  const entities = new EntityManager();
+  const castOk = entities.castSpark(p, 1, 0, 'fire');
+  assert.equal(castOk, true);
+
+  // Casting creates both an immediate cast light (isCast=true) and a flying projectile light (isCast=false)
+  let castLights = 0;
+  let projLights = 0;
+  for (let i = 0; i < entities.activeLightCount; i++) {
+    const l = entities.activeLights[i];
+    if (l.isCast) {
+      castLights++;
+      assert.equal(l.spellId, fire.id);
+      assert.equal(l.radius, fire.castLightRadius);
+    } else {
+      projLights++;
+      assert.equal(l.spellId, fire.id);
+      assert.equal(l.radius, fire.lightRadius);
+    }
+  }
+  assert.equal(castLights, 1);
+  assert.equal(projLights, 1);
+
+  // Test light ray stops cleanly at height>=2 wall rather than passing full radius through wall
+  const rayToWall = AsciiRenderer.prototype.castLightRay(map, wallX - 1.5, wallY + 0.5, 1, 0, fire.lightRadius);
+  assert.ok(rayToWall < 2.2, `Expected light ray to stop at wall (~1.95), got ${rayToWall}`);
+  const raySpawn = AsciiRenderer.prototype.castLightRay(map, map.spawn.x, map.spawn.y, 1, 0, fire.lightRadius);
+  assert.ok(raySpawn > rayToWall, `Expected open spawn ray (${raySpawn}) > wall-blocked ray (${rayToWall})`);
+
+  // Stationary player with active spell lights updates Fog-of-War, brightening LoS tiles and leaving behind-wall tile shadowed
+  const behindIdx = wallY * map.width + (wallX + 1);
+  const visBefore = map.visibility[wallY * map.width + (wallX - 1)];
+  map.updateFogOfWar(p.x, p.y, false, 10.0, entities.activeLights, entities.activeLightCount);
+  const visAfter = map.visibility[wallY * map.width + (wallX - 1)];
+  assert.ok(visAfter >= visBefore, 'Tile adjacent to spell light should be at least as bright');
+  assert.equal(map.visibility[behindIdx], 0, 'Tile strictly behind solid wall must remain shadowed (0 visibility)');
+
+  // Cast light decays over castLightDuration; switching to Frost/Poison uses respective spellId & radius
+  for (let i = 0; i < Math.ceil(fire.castLightDuration * 60) + 5; i++) {
+    entities.update(1 / 60, p, map, DEFAULT_SETTINGS);
+  }
+  p.sparkCooldown = 0;
+  p.mana = 100;
+  entities.castSpark(p, -1, 0, 'poison');
+  let sawPoison = false;
+  for (let i = 0; i < entities.activeLightCount; i++) {
+    const l = entities.activeLights[i];
+    if (l.spellId === poison.id) {
+      sawPoison = true;
+      assert.ok(l.radius <= poison.castLightRadius);
+    }
+  }
+  assert.equal(sawPoison, true);
+
+  // Smoke test drawSpellLights with lightweight mocked renderer & Canvas2D context (verifies shadow-clipped lighter glow & zero shadowBlur)
+  const ops: string[] = [];
+  let lineToCount = 0;
+  let shadowBlurSet = false;
+  const mockVctx = {
+    globalCompositeOperation: 'source-over',
+    globalAlpha: 1,
+    set shadowBlur(_v: number) { shadowBlurSet = true; },
+    save() { ops.push('save'); },
+    restore() { ops.push('restore'); },
+    beginPath() { ops.push('beginPath'); },
+    moveTo() { ops.push('moveTo'); },
+    lineTo() { lineToCount++; },
+    closePath() { ops.push('closePath'); },
+    clip() { ops.push('clip'); },
+    drawImage() { ops.push('drawImage'); },
+  };
+  const rayCos = new Float32Array(SPELL_RAY_COUNT);
+  const raySin = new Float32Array(SPELL_RAY_COUNT);
+  for (let r = 0; r < SPELL_RAY_COUNT; r++) {
+    const a = (r / SPELL_RAY_COUNT) * Math.PI * 2;
+    rayCos[r] = Math.cos(a);
+    raySin[r] = Math.sin(a);
+  }
+  const fakeRenderer = {
+    viewW: 800,
+    viewH: 600,
+    reducedMotion: false,
+    spellRayCos: rayCos,
+    spellRaySin: raySin,
+    spellPolyX: new Float32Array(SPELL_RAY_COUNT),
+    spellPolyY: new Float32Array(SPELL_RAY_COUNT),
+    spellGlowSprites: [{}, {}, {}, {}],
+    castLightRay: AsciiRenderer.prototype.castLightRay,
+  };
+  const offsetX = Math.round(400 - p.x * CELL_W);
+  const offsetY = Math.round(300 - p.y * CELL_H);
+  AsciiRenderer.prototype.drawSpellLights.call(fakeRenderer, mockVctx, map, entities, offsetX, offsetY, 1.0);
+  const clipCount = ops.filter((o) => o === 'clip').length;
+  const drawCount = ops.filter((o) => o === 'drawImage').length;
+  assert.ok(clipCount >= 2, `Expected shadow polygon clip per active cast+proj light, got ${clipCount}`);
+  assert.equal(drawCount, clipCount);
+  assert.equal(lineToCount, clipCount * (SPELL_RAY_COUNT - 1));
+  assert.equal(shadowBlurSet, false, 'Must never set per-frame shadowBlur');
+});
+
+test('occluded player and spell-distance-close enemies behind walls are visible through walls with Bayer-dithered cutaway radius', () => {
+  // 1. Verify Bayer 4x4 circular dither cutaway masks have solid center, transparent corners, and dithered edge ring
+  const maskHolder: Record<string, any> = {};
+  AsciiRenderer.prototype.bakeDitherPeekSprites.call(maskHolder);
+  const pMask = maskHolder.playerPeekMask;
+  const eMask = maskHolder.enemyPeekMask;
+  assert.equal(pMask.width, PLAYER_WALL_PEEK_RADIUS_PX * 2);
+  assert.equal(pMask.height, PLAYER_WALL_PEEK_RADIUS_PX * 2);
+  assert.equal(eMask.width, ENEMY_WALL_PEEK_RADIUS_PX * 2);
+  assert.equal(eMask.height, ENEMY_WALL_PEEK_RADIUS_PX * 2);
+
+  const pData: Uint8ClampedArray = pMask._lastImageData.data;
+  const pSize = pMask.width;
+  // Corner outside radius must be completely transparent
+  assert.equal(pData[3], 0);
+  // Center pixel must be opaque dark core
+  const centerIdx = ((PLAYER_WALL_PEEK_RADIUS_PX * pSize) + PLAYER_WALL_PEEK_RADIUS_PX) * 4;
+  assert.ok(pData[centerIdx + 3] > 200);
+  // Outer ring (~75% radius) must contain a mix of opaque and transparent Bayer-dithered pixels
+  let ringOpaque = 0;
+  let ringTransparent = 0;
+  const ringR = Math.round(PLAYER_WALL_PEEK_RADIUS_PX * 0.78);
+  for (let x = PLAYER_WALL_PEEK_RADIUS_PX - 6; x <= PLAYER_WALL_PEEK_RADIUS_PX + 6; x++) {
+    const idx = ((PLAYER_WALL_PEEK_RADIUS_PX - ringR) * pSize + x) * 4;
+    if (pData[idx + 3] > 0) ringOpaque++;
+    else ringTransparent++;
+  }
+  assert.ok(ringOpaque > 0 && ringTransparent > 0, `Expected dithered mix on outer ring, got opaque=${ringOpaque}, clear=${ringTransparent}`);
+
+  // 2. Verify markOccludeWalls returns true when entity is north behind a tall wall, and false in open floor / south of wall
+  const map = new DungeonMap(MAP_W, MAP_H, 48291);
+  // Carve a clean test corridor & horizontal h=2 wall at y=20, x=18..24
+  for (let y = 16; y <= 24; y++) {
+    for (let x = 15; x <= 32; x++) {
+      const idx = y * map.width + x;
+      map.tiles[idx] = TILE.FLOOR;
+      map.heights[idx] = 0;
+      map.visLevel[idx] = 4;
+    }
+  }
+  for (let x = 18; x <= 24; x++) {
+    const idx = 20 * map.width + x;
+    map.tiles[idx] = TILE.WALL;
+    map.heights[idx] = WALL_HEIGHTS.ROOM; // height 2 -> covers rows 18..20 visually
+    map.visLevel[idx] = 4;
+  }
+  // Behind-wall region at x=25..31 has visLevel=0 (unlit/out-of-LoS behind wall)
+  for (let y = 16; y <= 24; y++) {
+    for (let x = 25; x <= 31; x++) {
+      map.visLevel[y * map.width + x] = 0;
+    }
+  }
+
+  const fakeRenderer: Record<string, any> = {
+    occludeMarks: new Uint8Array(MAP_W * MAP_H),
+    occludeActiveList: new Int32Array(512),
+    occludeActiveCount: 0,
+    rowBucketHead: new Int16Array(MAP_H + WALL_HEIGHTS.MAX + 4).fill(-1),
+    ghostWallHead: new Int16Array(MAP_H + WALL_HEIGHTS.MAX + 4).fill(-1),
+    renderItemKind: new Uint8Array(256),
+    renderItemRef: new Int16Array(256),
+    renderItemNext: new Int16Array(256),
+    seeThroughEnemyIdx: new Int16Array(128),
+    seeThroughEnemyMode: new Uint8Array(128),
+    seeThroughEnemyCount: 0,
+    playerOccluded: false,
+    playerPeekMask: pMask,
+    enemyPeekMask: eMask,
+    viewW: 800,
+    viewH: 600,
+    lastWinW: 800,
+    lastWinH: 600,
+    lastDpr: 1,
+    reducedMotion: true,
+    settings: { ...DEFAULT_SETTINGS, crtEnabled: false, chromaticEnabled: false },
+    chunkHasContent: new Uint8Array(map.chunksX * map.chunksY),
+    chunkCanvases: [],
+    voidPattern: null,
+    torchGlowSprite: null,
+    spellGlowSprites: [],
+    glyphCache: { pad: 8 },
+    ensureChunkBuffers() {},
+    rebuildChunk() {},
+    getGlowTier: AsciiRenderer.prototype.getGlowTier,
+    markOccludeWalls: AsciiRenderer.prototype.markOccludeWalls,
+    drawSeeThroughEntities: AsciiRenderer.prototype.drawSeeThroughEntities,
+    drawWallTile() {},
+    drawPlayerCalled: 0,
+    drawEnemyCalls: [] as Array<{ id: number; alphaScale: number }>,
+    drawPlayer() { this.drawPlayerCalled++; },
+    drawEnemy(_ctx: any, _map: any, e: any, _ox: number, _oy: number, _t: number, _g: number, _inW: boolean, alphaScale = 1.0) {
+      this.drawEnemyCalls.push({ id: e.id, alphaScale });
+    },
+    drawEnemyHpBars() {},
+    drawFloatTexts() {},
+    drawSpellLights() {},
+    drawBottomHud() {},
+    ctx: { fillStyle: '#000', fillRect() {}, drawImage() {}, save() {}, restore() {}, imageSmoothingEnabled: false },
+    viewport: { canvasW: 800, canvasH: 600, dstX: 0, dstY: 0, dstW: 800, dstH: 600 },
+    virtualCanvas: {},
+    vctx: {
+      fillStyle: '#000',
+      globalAlpha: 1,
+      fillRect() {},
+      beginPath() {},
+      rect() {},
+      fill() {},
+      save() {},
+      restore() {},
+      drawImageCalls: [] as Array<{ img: any; x: number; y: number }>,
+      drawImage(img: any, x: number, y: number) { this.drawImageCalls.push({ img, x, y }); },
+    },
+  };
+
+  // Player standing north behind the tall wall (y=19.2, wall at y=20 h=2) is occluded -> playerPeekMask & redraw triggered
+  const player = new Player(20.5, 19.2);
+  player.activeSpellId = 0; // Spark: maxRange = 8.0
+  const entities = new EntityManager();
+  // Enemy A: behind tall wall in LoS at 4.0 tiles away (inside Spark range) -> mode 2 see-through
+  const eCloseTallWall = entities.spawnEnemyAt(0, 23.5, 19.2);
+  // Enemy B: behind wall with visLevel=0 at 5.5 tiles away (inside Spark range) -> mode 1 see-through
+  const eCloseFogWall = entities.spawnEnemyAt(0, 26.0, 19.2);
+  // Enemy C: behind wall with visLevel=0 at 8.4 tiles away (outside Spark 8.0, inside Fire 9.0)
+  const eMidFogWall = entities.spawnEnemyAt(1, 28.9, 19.2);
+  // Enemy D: behind wall with visLevel=0 at 12.0 tiles away (outside all spell ranges)
+  const eFarFogWall = entities.spawnEnemyAt(0, 32.5, 19.2);
+  assert.ok(eCloseTallWall && eCloseFogWall && eMidFogWall && eFarFogWall);
+
+  AsciiRenderer.prototype.render.call(fakeRenderer, map, player, entities, player.x, player.y, 1.0, false, false, false, null);
+
+  assert.equal(fakeRenderer.playerOccluded, true, 'Player behind tall wall must be marked occluded');
+  assert.equal(fakeRenderer.seeThroughEnemyCount, 2, 'Only the 2 enemies within Spark 8.0 distance should be see-through');
+  assert.equal(fakeRenderer.seeThroughEnemyMode[0], 2);
+  assert.equal(fakeRenderer.seeThroughEnemyMode[1], 1);
+
+  const playerMaskBlits = fakeRenderer.vctx.drawImageCalls.filter((c: any) => c.img === pMask).length;
+  const enemyMaskBlits = fakeRenderer.vctx.drawImageCalls.filter((c: any) => c.img === eMask).length;
+  assert.equal(playerMaskBlits, 1, 'Player dithered peek mask should be stamped once');
+  assert.equal(enemyMaskBlits, 2, 'Enemy dithered peek mask should be stamped for each close wall-hidden enemy');
+  assert.equal(fakeRenderer.drawPlayerCalled, 2, 'Occluded player drawn in bucket pass and redrawn in dithered peek pass');
+
+  // Switch active spell to Fire (maxRange = 9.0) -> Enemy C at 8.4 tiles becomes see-through, Enemy D at 12.0 stays hidden
+  player.activeSpellId = SPELL_TYPES.fire.id;
+  fakeRenderer.vctx.drawImageCalls.length = 0;
+  fakeRenderer.drawPlayerCalled = 0;
+  fakeRenderer.drawEnemyCalls.length = 0;
+  AsciiRenderer.prototype.render.call(fakeRenderer, map, player, entities, player.x, player.y, 1.0, false, false, false, null);
+  assert.equal(fakeRenderer.seeThroughEnemyCount, 3, 'Switching to Fire (9.0 range) reveals 8.4-tile enemy behind wall, still hides 12-tile enemy');
+
+  // Move player south of the wall into open floor -> playerOccluded becomes false
+  player.y = 21.5;
+  fakeRenderer.vctx.drawImageCalls.length = 0;
+  AsciiRenderer.prototype.render.call(fakeRenderer, map, player, entities, player.x, player.y, 1.0, false, false, false, null);
+  assert.equal(fakeRenderer.playerOccluded, false, 'Player south of wall in open floor must not trigger wall cutaway');
+  assert.equal(fakeRenderer.vctx.drawImageCalls.filter((c: any) => c.img === pMask).length, 0);
+});
+
+
+
