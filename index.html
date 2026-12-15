@@ -11,12 +11,6 @@
   <style>
     :root {
       --bg-black: #000000;
-      --orange: #ff9a1f;
-      --orange-dim: #9e4c11;
-      --green: #3dff5c;
-      --purple: #6b3fd4;
-      --white: #f2f4f8;
-      --muted: #7c8298;
       --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
     }
 
@@ -30,610 +24,29 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: var(--bg-black);
-      color: var(--white);
+      background: #000000;
+      color: #f2f4f8;
       font-family: var(--font-mono);
       user-select: none;
-      -webkit-font-smoothing: none;
     }
 
-    #game-canvas {
-      display: block;
+    #crt-root {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       background: #000000;
-      outline: none;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
+      overflow: hidden;
     }
 
-    body[data-state="playing"] #game-canvas {
+    body[data-state="playing"][data-cursor-hidden="true"] #crt-root,
+    body[data-state="playing"][data-cursor-hidden="true"] #crt-root canvas {
       cursor: none;
-    }
-
-    #crt-overlay {
-      display: none;
-    }
-
-    /* Top HUD bar matching terminal roguelike style */
-    #hud-bar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 10;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 7px 14px;
-      background: rgba(0, 0, 0, 0.88);
-      border-bottom: 1px solid rgba(255, 154, 31, 0.22);
-      font-size: clamp(11px, 1.35vw, 15px);
-      line-height: 1.2;
-      font-variant-numeric: tabular-nums;
-      pointer-events: none;
-      white-space: nowrap;
-      overflow: hidden;
-    }
-
-    body[data-state="title"] #hud-bar {
-      display: none;
-    }
-
-    .hud-group {
-      display: flex;
-      align-items: center;
-      gap: clamp(8px, 1.8vw, 22px);
-      min-width: 0;
-    }
-
-    .hud-group:first-child {
-      flex: 1;
-      overflow: hidden;
-    }
-
-    .hud-group:last-child {
-      flex-shrink: 0;
-    }
-
-    .hud-btn {
-      background: transparent;
-      border: none;
-      padding: 4px 6px;
-      margin: -4px -6px;
-      font: inherit;
-      color: var(--green);
-      text-shadow: 0 0 8px rgba(61, 255, 92, 0.75);
-      cursor: pointer;
-      pointer-events: auto;
-      white-space: nowrap;
-      flex-shrink: 0;
-      transition: color 120ms ease, text-shadow 120ms ease;
-    }
-
-    .hud-btn:hover,
-    .hud-btn:focus-visible {
-      color: #ffffff;
-      text-shadow: 0 0 12px rgba(61, 255, 92, 0.95);
-      outline: 1px solid rgba(61, 255, 92, 0.55);
-    }
-
-    .hud-btn-orange {
-      color: var(--orange);
-      text-shadow: 0 0 8px rgba(255, 154, 31, 0.65);
-    }
-
-    .hud-btn-orange:hover,
-    .hud-btn-orange:focus-visible {
-      color: #ffd599;
-      outline: 1px solid rgba(255, 154, 31, 0.55);
-    }
-
-    .hud-level {
-      color: var(--white);
-      text-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .hud-quest {
-      color: var(--orange);
-      text-shadow: 0 0 9px rgba(255, 154, 31, 0.7);
-    }
-
-    .hud-explored {
-      color: var(--white);
-      text-shadow: 0 0 6px rgba(255, 255, 255, 0.3);
-    }
-
-    .hud-seed {
-      color: var(--muted);
-    }
-
-    .hud-seed-val {
-      color: #c2b3ff;
-    }
-
-    .hud-lives {
-      color: var(--white);
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .hud-lives-pips {
-      color: var(--green);
-      text-shadow: 0 0 8px rgba(61, 255, 92, 0.8);
-      font-weight: 700;
-    }
-
-    .hud-kills {
-      color: var(--orange);
-      text-shadow: 0 0 6px rgba(255, 154, 31, 0.55);
-      font-weight: 700;
-    }
-
-    .hud-perf {
-      color: #8ee6ff;
-      font-size: 0.88em;
-      letter-spacing: 0.02em;
-      padding: 1px 6px;
-      border: 1px solid rgba(142, 230, 255, 0.28);
-      background: rgba(14, 24, 34, 0.72);
-    }
-
-    .hud-perf[hidden] {
-      display: none;
-    }
-
-    @media (max-width: 980px) {
-      .hud-hide-md {
-        display: none;
-      }
-    }
-
-    @media (max-width: 780px) {
-      .hud-hide-sm {
-        display: none;
-      }
-    }
-
-    @media (max-width: 680px) {
-      #hud-bar {
-        padding: 7px 10px;
-        gap: 6px 10px;
-        flex-wrap: wrap;
-      }
-      .hud-group:first-child {
-        flex: 0 1 auto;
-      }
-      .hud-quest {
-        display: none;
-      }
-      #hud-perf {
-        order: 3;
-        width: 100%;
-        text-align: center;
-      }
-    }
-
-    /* Overlay shell for Title, Pause Menu, and Death Screen (no backdrop-filter over canvas) */
-    .overlay-screen {
-      position: fixed;
-      inset: 0;
-      z-index: 20;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      background: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.42) 65%, rgba(0, 0, 0, 0.78) 100%);
-    }
-
-    body[data-state="title"] #title-screen {
-      display: flex;
-    }
-
-    body[data-state="paused"] #pause-screen {
-      display: flex;
-    }
-
-    body[data-state="dead"] #death-screen {
-      display: flex;
-    }
-
-    .death-panel {
-      border-color: rgba(255, 77, 90, 0.78);
-      box-shadow: 0 0 36px rgba(255, 77, 90, 0.18), inset 0 0 24px rgba(120, 20, 32, 0.22);
-    }
-
-    .death-heading {
-      font-size: 22px;
-      color: #ff4d5a;
-      text-shadow: 0 0 12px rgba(255, 77, 90, 0.7);
-      text-align: center;
-      letter-spacing: 0.12em;
-    }
-
-    .death-sub {
-      text-align: center;
-      font-size: 12px;
-      color: var(--muted);
-    }
-
-    .death-stats {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px 16px;
-      padding: 12px 14px;
-      background: rgba(14, 8, 12, 0.85);
-      border: 1px solid rgba(255, 77, 90, 0.28);
-      font-size: 13px;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .death-stats strong {
-      color: var(--white);
-    }
-
-    .terminal-panel {
-      width: min(520px, 100%);
-      max-height: calc(100vh - 24px);
-      overflow-y: auto;
-      background: rgba(6, 5, 10, 0.96);
-      border: 1px solid rgba(255, 154, 31, 0.65);
-      box-shadow: 0 0 32px rgba(255, 154, 31, 0.14), inset 0 0 24px rgba(107, 63, 212, 0.14);
-      padding: 22px 24px 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .ascii-menu-list {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    .menu-item {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      min-height: 34px;
-      padding: 6px 10px;
-      background: rgba(12, 10, 20, 0.85);
-      border: 1px solid rgba(107, 63, 212, 0.32);
-      color: var(--white);
-      font-family: var(--font-mono);
-      font-size: 13px;
-      text-align: left;
-      cursor: pointer;
-      transition: border-color 100ms ease, background-color 100ms ease, color 100ms ease;
-    }
-
-    .menu-item-label::before {
-      content: '  ';
-      color: var(--green);
-      white-space: pre;
-    }
-
-    .menu-item.is-selected,
-    .menu-item:hover,
-    .menu-item:focus-visible {
-      background: rgba(61, 255, 92, 0.12);
-      border-color: var(--green);
-      color: var(--green);
-      outline: none;
-    }
-
-    .menu-item.is-selected .menu-item-label::before,
-    .menu-item:focus-visible .menu-item-label::before {
-      content: '> ';
-    }
-
-    .menu-item-val {
-      color: var(--orange);
-      font-weight: 700;
-      white-space: nowrap;
-    }
-
-    .menu-item.is-selected .menu-item-val {
-      color: #ffe066;
-    }
-
-    .menu-item.is-action .menu-item-val {
-      color: var(--green);
-    }
-
-    .ascii-title-lockup {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-      text-align: center;
-    }
-
-    .ascii-logo {
-      width: 100%;
-      max-width: 360px;
-      height: auto;
-      display: block;
-    }
-
-    .title-sub {
-      font-size: 13px;
-      color: var(--muted);
-      letter-spacing: 0.04em;
-    }
-
-    .action-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .term-cta {
-      width: 100%;
-      min-height: 44px;
-      padding: 10px 18px;
-      background: rgba(61, 255, 92, 0.1);
-      border: 1px solid var(--green);
-      color: var(--green);
-      font-family: var(--font-mono);
-      font-size: 15px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      cursor: pointer;
-      text-shadow: 0 0 8px rgba(61, 255, 92, 0.65);
-      transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
-    }
-
-    .term-cta:hover,
-    .term-cta:focus-visible {
-      background: var(--green);
-      color: #000000;
-      text-shadow: none;
-      outline: none;
-    }
-
-    .term-secondary {
-      width: 100%;
-      min-height: 42px;
-      padding: 9px 16px;
-      background: transparent;
-      border: 1px solid rgba(255, 154, 31, 0.45);
-      color: var(--orange);
-      font-family: var(--font-mono);
-      font-size: 13px;
-      cursor: pointer;
-      transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
-    }
-
-    .term-secondary:hover,
-    .term-secondary:focus-visible {
-      border-color: var(--orange);
-      background: rgba(255, 154, 31, 0.12);
-      color: #ffd8a6;
-      outline: none;
-    }
-
-    .seed-row {
-      display: flex;
-      gap: 8px;
-      align-items: stretch;
-    }
-
-    .seed-input {
-      flex: 1;
-      min-height: 40px;
-      padding: 8px 12px;
-      background: #050408;
-      border: 1px solid rgba(107, 63, 212, 0.6);
-      color: var(--white);
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .seed-input:focus {
-      outline: none;
-      border-color: var(--orange);
-    }
-
-    .seed-apply {
-      min-height: 40px;
-      padding: 8px 14px;
-      background: rgba(107, 63, 212, 0.22);
-      border: 1px solid rgba(107, 63, 212, 0.75);
-      color: #d6c8ff;
-      font-family: var(--font-mono);
-      font-size: 13px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .seed-apply:hover,
-    .seed-apply:focus-visible {
-      background: rgba(107, 63, 212, 0.45);
-      color: #ffffff;
-      outline: none;
-    }
-
-    .stats-line {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 10px 0;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      font-size: 13px;
-      font-variant-numeric: tabular-nums;
-      color: var(--muted);
-    }
-
-    .stats-line strong {
-      color: var(--white);
-      font-weight: 600;
-    }
-
-    .controls-hint {
-      text-align: center;
-      font-size: 12px;
-      color: var(--muted);
-      letter-spacing: 0.02em;
-    }
-
-    .controls-hint span {
-      color: var(--orange);
-    }
-
-    .menu-heading {
-      font-size: 18px;
-      color: var(--orange);
-      text-shadow: 0 0 10px rgba(255, 154, 31, 0.55);
-      text-align: center;
-      letter-spacing: 0.08em;
     }
   </style>
 </head>
 <body data-state="title">
-  <canvas id="game-canvas" data-testid="dungeon-canvas" aria-label="2.5D ASCII Dungeon Viewport" tabindex="0"></canvas>
-  <div id="crt-overlay" aria-hidden="true"></div>
-
-  <header id="hud-bar" aria-label="Game Status Bar">
-    <div class="hud-group">
-      <button id="btn-menu" class="hud-btn" type="button" aria-label="Open menu (Escape)">[Esc:Menu]</button>
-      <span class="hud-level">Level:<span id="hud-level-val">1-1</span><span class="hud-quest">-&gt;Explore the dungeon</span></span>
-    </div>
-    <span id="hud-perf" class="hud-perf" aria-label="Performance telemetry">FPS:60 0.0ms 800x600 4:3 C:0</span>
-    <div class="hud-group">
-      <span class="hud-explored">Explored:<span id="hud-explored-val">0%</span></span>
-      <span class="hud-seed hud-hide-sm">Seed:<span id="hud-seed-val" class="hud-seed-val">0</span> <button id="btn-hud-regen" class="hud-btn hud-btn-orange" type="button" aria-label="Generate new dungeon seed (R)">[R]</button></span>
-      <span class="hud-lives">Lv:<span id="hud-lv-val" class="hud-lives-pips">1</span> <span class="hud-kills">Kills:<span id="hud-kills-val">0</span></span></span>
-    </div>
-  </header>
-
-  <section id="title-screen" class="overlay-screen" aria-label="Title Screen">
-    <div class="terminal-panel">
-      <div class="ascii-title-lockup">
-        <svg class="ascii-logo" viewBox="0 0 360 96" role="img" aria-label="CRYPT 2.5D">
-          <rect x="4" y="4" width="352" height="88" fill="none" stroke="#ff9a1f" stroke-width="1.5" stroke-dasharray="6 4" />
-          <text x="180" y="34" text-anchor="middle" fill="#ff9a1f" font-family="monospace" font-size="13" letter-spacing="3">+== 2.5D ASCII ROGUELIKE ==+</text>
-          <text x="180" y="66" text-anchor="middle" fill="#3dff5c" font-family="monospace" font-size="34" font-weight="bold" letter-spacing="8">CRYPT</text>
-          <text x="180" y="84" text-anchor="middle" fill="#8b6fe8" font-family="monospace" font-size="11" letter-spacing="2">#=#=# EXTRUDED GLYPH DEPTH #=#=#</text>
-        </svg>
-        <p class="title-sub">Procedural dungeon · 2.5D occluded walls · Real-time fog of war</p>
-      </div>
-
-      <div class="action-stack">
-        <button id="btn-start" class="term-cta" data-start="true" type="button">[ Enter / Space ] Enter Dungeon</button>
-      </div>
-
-      <p class="controls-hint">
-        <span>WASD</span> Move &nbsp;·&nbsp; <span>Space / Click</span> Knife &nbsp;·&nbsp; <span>Q / R-Click</span> Spark &nbsp;·&nbsp; <span>R</span> Seed &nbsp;·&nbsp; <span>Esc</span> Menu
-      </p>
-    </div>
-  </section>
-
-  <section id="pause-screen" class="overlay-screen" aria-label="Pause and Settings Menu">
-    <div class="terminal-panel">
-      <h2 class="menu-heading">+== SYSTEM SETTINGS ==+</h2>
-
-      <div class="stats-line">
-        <span>Seed: <strong id="menu-seed-val">0</strong></span>
-        <span>Explored: <strong id="menu-explored-val">0%</strong></span>
-      </div>
-
-      <div id="menu-list" class="ascii-menu-list" role="menu" aria-label="Settings Menu">
-        <button type="button" class="menu-item is-selected" data-setting="resolutionPreset" role="menuitem">
-          <span class="menu-item-label">Resolution</span>
-          <span class="menu-item-val" id="val-resolution">800x600</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="aspectRatio" role="menuitem">
-          <span class="menu-item-label">Aspect ratio</span>
-          <span class="menu-item-val" id="val-aspect">4:3</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="integerScaling" role="menuitem">
-          <span class="menu-item-label">Integer scaling</span>
-          <span class="menu-item-val" id="val-integer">Off</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="crtEnabled" role="menuitem">
-          <span class="menu-item-label">CRT effect</span>
-          <span class="menu-item-val" id="val-crt">On</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="chromaticEnabled" role="menuitem">
-          <span class="menu-item-label">Chromatic aberration</span>
-          <span class="menu-item-val" id="val-chromatic">Off</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="glowMode" role="menuitem">
-          <span class="menu-item-label">Glow</span>
-          <span class="menu-item-val" id="val-glow">High</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="showDamageNumbers" role="menuitem">
-          <span class="menu-item-label">Show damage numbers</span>
-          <span class="menu-item-val" id="val-dmg-nums">On</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="screenShake" role="menuitem">
-          <span class="menu-item-label">Screen shake on hit</span>
-          <span class="menu-item-val" id="val-shake">On</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="aimLine" role="menuitem">
-          <span class="menu-item-label">Aim line</span>
-          <span class="menu-item-val" id="val-aim-line">On</span>
-        </button>
-        <button type="button" class="menu-item" data-setting="showFps" role="menuitem">
-          <span class="menu-item-label">Show FPS</span>
-          <span class="menu-item-val" id="val-fps">On</span>
-        </button>
-        <button type="button" class="menu-item is-action" id="btn-resume" data-action="resume" role="menuitem">
-          <span class="menu-item-label">Resume</span>
-          <span class="menu-item-val">[Esc]</span>
-        </button>
-        <button type="button" class="menu-item is-action" id="btn-regen" data-action="regen" role="menuitem">
-          <span class="menu-item-label">New dungeon</span>
-          <span class="menu-item-val">[R]</span>
-        </button>
-        <button type="button" class="menu-item is-action" id="btn-title" data-action="title" role="menuitem">
-          <span class="menu-item-label">Return to Title</span>
-          <span class="menu-item-val">[Enter]</span>
-        </button>
-      </div>
-
-      <form id="seed-form" class="seed-row">
-        <label for="seed-input" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Custom Seed</label>
-        <input id="seed-input" class="seed-input" type="text" inputmode="numeric" maxlength="10" placeholder="Enter seed number..." />
-        <button id="btn-apply-seed" class="seed-apply" type="submit">Load Seed</button>
-      </form>
-
-      <p class="controls-hint">
-        <span>W/S</span> Select &nbsp;·&nbsp; <span>Enter/A/D</span> Change &nbsp;·&nbsp; <span>F</span> Fullscreen &nbsp;·&nbsp; <span>F3</span> FPS &nbsp;·&nbsp; <span>Esc</span> Close
-      </p>
-    </div>
-  </section>
-
-  <section id="death-screen" class="overlay-screen" aria-label="Death Screen">
-    <div class="terminal-panel death-panel">
-      <h2 class="death-heading">+== YOU DIED ==+</h2>
-      <p class="death-sub">You fell in the depths of the crypt.</p>
-      <div class="death-stats">
-        <span>Level: <strong id="death-lv-val">1</strong></span>
-        <span>Kills: <strong id="death-kills-val">0</strong></span>
-        <span>EXP: <strong id="death-exp-val">0</strong></span>
-        <span>Explored: <strong id="death-explored-val">0%</strong></span>
-      </div>
-      <div class="action-stack">
-        <button id="btn-respawn" class="term-cta" type="button">[ Enter ] Respawn in Start Room (-25% EXP)</button>
-      </div>
-      <p class="controls-hint">
-        <span>Enter</span> Respawn (keeps level, resets enemies) &nbsp;·&nbsp; <span>R</span> New Seed
-      </p>
-    </div>
-  </section>
+  <div id="crt-root" aria-label="CRT Monitor Viewport"></div>
 
   <script>
   (() => {
@@ -4487,7 +3900,55 @@
         this.onFullscreen = null;
         this.onSelectSpell = null;
         this.onMenuKey = null;
+        this.onPointerMove = null;
+        this.onRawMouseDown = null;
+        this.onSeedEditKey = null;
+        this.boundTarget = null;
         this.bindEvents();
+      }
+
+      attachElement(el) {
+        this.canvas = el;
+        if (!el || this.boundTarget === el) return;
+        this.boundTarget = el;
+        const focusTarget = () => {
+          try {
+            if (typeof window.focus === 'function') window.focus();
+          } catch {}
+          if (el && typeof el.focus === 'function' && document.activeElement !== el) {
+            try {
+              el.focus({ preventScroll: true });
+            } catch {}
+          }
+        };
+        el.addEventListener('pointerdown', (e) => {
+          this.mouseClientX = e.clientX;
+          this.mouseClientY = e.clientY;
+          this.mouseHasMoved = true;
+          focusTarget();
+        });
+        el.addEventListener('mousedown', (e) => {
+          this.mouseClientX = e.clientX;
+          this.mouseClientY = e.clientY;
+          this.mouseHasMoved = true;
+          focusTarget();
+          if (this.onRawMouseDown && this.onRawMouseDown(e)) {
+            return;
+          }
+          if (document.body.dataset.state !== 'playing') return;
+          if (e.button === 0) {
+            if (this.onMouseAttack) this.onMouseAttack(e);
+          } else if (e.button === 2) {
+            this.mouseRightHeld = true;
+            if (this.onMouseSpark) this.onMouseSpark(e);
+          }
+        });
+        el.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+        });
+        el.addEventListener('dragstart', (e) => {
+          e.preventDefault();
+        });
       }
 
       bindEvents() {
@@ -4495,6 +3956,7 @@
           this.mouseClientX = e.clientX;
           this.mouseClientY = e.clientY;
           this.mouseHasMoved = true;
+          if (this.onPointerMove) this.onPointerMove(e);
         });
 
         window.addEventListener('mouseup', (e) => {
@@ -4504,8 +3966,10 @@
         });
 
         window.addEventListener('keydown', (e) => {
-          const tag = document.activeElement && document.activeElement.tagName;
-          const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+          if (this.onSeedEditKey && this.onSeedEditKey(e)) {
+            e.preventDefault();
+            return;
+          }
 
           if (e.key === 'Escape') {
             e.preventDefault();
@@ -4547,8 +4011,6 @@
               return;
             }
           }
-
-          if (typing) return;
 
           const state = document.body.dataset.state;
           if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -4614,50 +4076,15 @@
           }
         });
 
-        const focusCanvas = () => {
-          try {
-            if (typeof window.focus === 'function') window.focus();
-          } catch {}
-          if (this.canvas && typeof this.canvas.focus === 'function' && document.activeElement !== this.canvas) {
-            try {
-              this.canvas.focus({ preventScroll: true });
-            } catch {}
-          }
-        };
-
         if (this.canvas) {
-          this.canvas.addEventListener('pointerdown', (e) => {
-            this.mouseClientX = e.clientX;
-            this.mouseClientY = e.clientY;
-            this.mouseHasMoved = true;
-            focusCanvas();
-          });
-          this.canvas.addEventListener('mousedown', (e) => {
-            this.mouseClientX = e.clientX;
-            this.mouseClientY = e.clientY;
-            this.mouseHasMoved = true;
-            // Never call e.preventDefault() on mousedown: doing so blocks browsers from
-            // moving keyboard focus back into an iframe after clicking parent UI controls.
-            focusCanvas();
-            if (document.body.dataset.state !== 'playing') return;
-            if (e.button === 0) {
-              if (this.onMouseAttack) this.onMouseAttack(e);
-            } else if (e.button === 2) {
-              this.mouseRightHeld = true;
-              if (this.onMouseSpark) this.onMouseSpark(e);
-            }
-          });
-          this.canvas.addEventListener('contextmenu', (e) => {
-            e.preventDefault();
-          });
-          this.canvas.addEventListener('dragstart', (e) => {
-            e.preventDefault();
-          });
+          this.attachElement(this.canvas);
         }
 
         window.addEventListener('focus', () => {
-          if (document.body.dataset.state === 'playing') {
-            focusCanvas();
+          if (document.body.dataset.state === 'playing' && this.boundTarget && typeof this.boundTarget.focus === 'function') {
+            try {
+              this.boundTarget.focus({ preventScroll: true });
+            } catch {}
           }
         });
 
@@ -4924,6 +4351,9 @@
         this.lastChunksDrawn = 0;
         this.lastFrameMs = 0;
 
+        this.crtManaged = false;
+        this.onAfterVirtualDraw = null;
+
         this.bakeVoidPattern();
         this.bakeTorchGlowSprite();
         this.bakeSpellGlowSprites();
@@ -4941,9 +4371,13 @@
       }
 
       resize() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const rawW = (this.canvas && this.canvas.clientWidth > 0) ? this.canvas.clientWidth : window.innerWidth;
-        const rawH = (this.canvas && this.canvas.clientHeight > 0) ? this.canvas.clientHeight : window.innerHeight;
+        const dpr = this.crtManaged ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+        const rawW = this.crtManaged
+          ? Math.min(window.innerWidth || 800, 1280)
+          : ((this.canvas && this.canvas.clientWidth > 0) ? this.canvas.clientWidth : window.innerWidth);
+        const rawH = this.crtManaged
+          ? Math.min(window.innerHeight || 600, 960)
+          : ((this.canvas && this.canvas.clientHeight > 0) ? this.canvas.clientHeight : window.innerHeight);
         if (rawW <= 0 || rawH <= 0) return;
         this.lastWinW = rawW;
         this.lastWinH = rawH;
@@ -4958,7 +4392,7 @@
         );
         this.viewport = vp;
 
-        if (this.canvas.width !== vp.canvasW || this.canvas.height !== vp.canvasH) {
+        if (!this.crtManaged && (this.canvas.width !== vp.canvasW || this.canvas.height !== vp.canvasH)) {
           this.canvas.width = vp.canvasW;
           this.canvas.height = vp.canvasH;
         }
@@ -5786,8 +5220,8 @@
           this.drawFloatTexts(vctx, entities, offsetX, offsetY, glowTier, fullBright);
         }
 
-        // 7. Pre-baked CRT scanlines & vignette (single blit on virtual screen)
-        if (this.settings.crtEnabled) {
+        // 7. Pre-baked CRT scanlines & vignette (skipped when Three.js WebGL2 CRT handles tube optics)
+        if (this.settings.crtEnabled && !this.crtManaged) {
           vctx.drawImage(this.crtCanvas, 0, 0);
         }
 
@@ -5811,23 +5245,30 @@
           this.drawAimOverlay(vctx, player, offsetX, offsetY, glowTier, fullBright, aimUi);
         }
 
-        // 8. Crisp integer/aspect upscale from virtualCanvas -> main window canvas
-        const ctx = this.ctx;
-        const vp = this.viewport;
-        ctx.fillStyle = PALETTE.bg;
-        ctx.fillRect(0, 0, vp.canvasW, vp.canvasH);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(this.virtualCanvas, vp.dstX, vp.dstY, vp.dstW, vp.dstH);
+        // 7f. In-screen HUD bar, Spell bar, Title/Pause/Death overlays (all inside the CRT!)
+        if (this.onAfterVirtualDraw) {
+          this.onAfterVirtualDraw(vctx, this.viewW, this.viewH);
+        }
 
-        // Cheap toggleable chromatic aberration (2 offset lighter blits)
-        if (this.settings.chromaticEnabled) {
-          const shift = Math.max(1, Math.round(vp.dstW / this.viewW));
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.06;
-          ctx.drawImage(this.virtualCanvas, vp.dstX - shift, vp.dstY, vp.dstW, vp.dstH);
-          ctx.drawImage(this.virtualCanvas, vp.dstX + shift, vp.dstY, vp.dstW, vp.dstH);
-          ctx.restore();
+        // 8. Crisp integer/aspect upscale from virtualCanvas -> main window canvas (when standalone)
+        if (!this.crtManaged && this.ctx) {
+          const ctx = this.ctx;
+          const vp = this.viewport;
+          ctx.fillStyle = PALETTE.bg;
+          ctx.fillRect(0, 0, vp.canvasW, vp.canvasH);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(this.virtualCanvas, vp.dstX, vp.dstY, vp.dstW, vp.dstH);
+
+          // Cheap toggleable chromatic aberration (2 offset lighter blits)
+          if (this.settings.chromaticEnabled) {
+            const shift = Math.max(1, Math.round(vp.dstW / this.viewW));
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.06;
+            ctx.drawImage(this.virtualCanvas, vp.dstX - shift, vp.dstY, vp.dstW, vp.dstH);
+            ctx.drawImage(this.virtualCanvas, vp.dstX + shift, vp.dstY, vp.dstW, vp.dstH);
+            ctx.restore();
+          }
         }
 
         this.lastChunksDrawn = chunksDrawn;
@@ -6313,30 +5754,41 @@
     }
 
     // =========================================================================
-    // 7. GAME SHELL, HUD, ESC SETTINGS MENU & FIXED-TIMESTEP LOOP
+    // 7. IN-CRT GAME SHELL, IN-CANVAS HUD / MENUS & FIXED-TIMESTEP LOOP
     // =========================================================================
+    const PAUSE_MENU_ITEMS = [
+      { id: 'resolutionPreset', label: 'Resolution', kind: 'setting' },
+      { id: 'aspectRatio', label: 'Aspect ratio', kind: 'setting' },
+      { id: 'integerScaling', label: 'Integer scaling', kind: 'setting' },
+      { id: 'crtAge', label: 'CRT Age', kind: 'crtSetting' },
+      { id: 'crtDegauss', label: 'CRT Degauss', kind: 'crtAction' },
+      { id: 'crtOsd', label: 'CRT OSD Menu', kind: 'crtAction' },
+      { id: 'glowMode', label: 'Glow', kind: 'setting' },
+      { id: 'showDamageNumbers', label: 'Damage numbers', kind: 'setting' },
+      { id: 'screenShake', label: 'Screen shake', kind: 'setting' },
+      { id: 'aimLine', label: 'Aim line', kind: 'setting' },
+      { id: 'showFps', label: 'Show FPS', kind: 'setting' },
+      { id: 'resume', label: 'Resume', kind: 'action', hint: '[Esc]' },
+      { id: 'regen', label: 'New dungeon', kind: 'action', hint: '[R]' },
+      { id: 'title', label: 'Return to Title', kind: 'action', hint: '[Enter]' },
+    ];
+
     class GameApp {
       constructor() {
-        this.canvas = document.getElementById('game-canvas');
-        this.hudExploredEl = document.getElementById('hud-explored-val');
-        this.hudSeedEl = document.getElementById('hud-seed-val');
-        this.hudLvEl = document.getElementById('hud-lv-val');
-        this.hudKillsEl = document.getElementById('hud-kills-val');
-        this.hudPerfEl = document.getElementById('hud-perf');
-        this.menuSeedEl = document.getElementById('menu-seed-val');
-        this.menuExploredEl = document.getElementById('menu-explored-val');
-        this.deathLvEl = document.getElementById('death-lv-val');
-        this.deathKillsEl = document.getElementById('death-kills-val');
-        this.deathExpEl = document.getElementById('death-exp-val');
-        this.deathExploredEl = document.getElementById('death-explored-val');
-        this.seedInput = document.getElementById('seed-input');
-        this.menuButtons = Array.from(document.querySelectorAll('#menu-list .menu-item'));
-        this.selectedMenuIdx = 0;
-
+        this.canvas = document.createElement('canvas');
         this.settings = loadSettings();
         this.renderer = new AsciiRenderer(this.canvas, this.settings);
-        this.input = new InputManager(this.canvas);
+        this.input = new InputManager(null);
         this.entities = new EntityManager();
+
+        this.selectedMenuIdx = 0;
+        this.hoveredUiId = null;
+        this.uiHitBoxes = [];
+        this.seedEditing = false;
+        this.seedEditStr = '';
+
+        this.crtManaged = false;
+        this.crtBridge = null;
 
         this.lastExploredPct = -1;
         this.lastHudLv = -1;
@@ -6350,22 +5802,20 @@
         this.lastTs = 0;
         this.accumulator = 0;
 
-        // Smoothed FPS / frame-time counters updated every ~250ms
         this.fpsSamples = 0;
         this.fpsAccumTime = 0;
         this.fpsFrameMsSum = 0;
         this.displayFps = 60;
         this.displayFrameMs = 0;
 
-        // Pre-allocated cursor aim & crosshair state (zero per-frame allocations)
-        this.cursorAimScratch = { vx: 0, vy: 0, worldX: 0, worldY: 0, dirX: 1, dirY: 0, hasCursor: false };
+        this.cursorAimScratch = { vx: 0, vy: 0, worldX: 0, worldY: 0, dirX: 1, dirY: 0, hasCursor: false, inside: false };
         this.aimUi = { showCrosshair: false, vx: 0, vy: 0, worldX: 0, worldY: 0, showAimLine: false, enemyHovered: false };
 
+        this.renderer.onAfterVirtualDraw = (vctx, vw, vh) => this.drawInScreenUi(vctx, vw, vh);
+
         this.initSeed(this.randomSeed());
-        this.syncSettingsUi();
         this.bindUi();
 
-        // Support ?autostart=1 for automated testing
         const params = new URLSearchParams(window.location.search);
         if (params.get('autostart') === '1') {
           this.setState('playing');
@@ -6377,27 +5827,28 @@
           this.renderer.resize();
           if (this.map) {
             this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
-            if (this.state === 'paused') {
-              this.renderer.render(
-                this.map, this.player, this.entities,
-                this.camX, this.camY, this.time,
-                this.debugOverview, this.debugEntities, true, null
-              );
-            }
           }
-          if (this.state === 'playing' && this.canvas) {
-            try { if (typeof window.focus === 'function') window.focus(); } catch {}
-            try { this.canvas.focus({ preventScroll: true }); } catch {}
-          }
-          this.syncPerfHud(true);
         };
         window.addEventListener('resize', onViewportChange);
         document.addEventListener('fullscreenchange', onViewportChange);
-        if (typeof ResizeObserver !== 'undefined' && this.canvas) {
-          this.resizeObserver = new ResizeObserver(onViewportChange);
-          this.resizeObserver.observe(this.canvas);
+
+        // Standalone rAF loop only runs when not driven by CrtShell
+        requestAnimationFrame((ts) => {
+          if (!this.crtManaged) this.loop(ts);
+        });
+      }
+
+      attachCrtBridge(bridge) {
+        this.crtManaged = true;
+        this.crtBridge = bridge;
+        this.renderer.crtManaged = true;
+        this.renderer.resize();
+        if (bridge && bridge.domElement) {
+          this.input.attachElement(bridge.domElement);
         }
-        requestAnimationFrame((ts) => this.loop(ts));
+        if (this.map) {
+          this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
+        }
       }
 
       getLightRadius() {
@@ -6417,10 +5868,9 @@
         const lightRadius = this.getLightRadius();
         this.map.updateFogOfWar(this.player.x, this.player.y, true, lightRadius);
         this.entities.spawnAll(this.map, this.player, lightRadius, this.map.seed);
+        this.seedEditStr = String(this.map.seed);
+        this.seedEditing = false;
 
-        this.hudSeedEl.textContent = String(this.map.seed);
-        this.menuSeedEl.textContent = String(this.map.seed);
-        this.seedInput.value = String(this.map.seed);
         this.lastExploredPct = -1;
         this.lastHudLv = -1;
         this.lastHudKills = -1;
@@ -6443,27 +5893,42 @@
         this.setState('playing');
       }
 
+      clientToVirtual(clientX, clientY) {
+        if (this.crtBridge && this.crtBridge.mapClientToVirtual) {
+          return this.crtBridge.mapClientToVirtual(clientX, clientY, this.renderer.viewW, this.renderer.viewH);
+        }
+        const rect = this.canvas.getBoundingClientRect();
+        const vp = this.renderer.viewport;
+        const cx = (clientX - rect.left) * (vp.canvasW / Math.max(1, rect.width));
+        const cy = (clientY - rect.top) * (vp.canvasH / Math.max(1, rect.height));
+        const vx = ((cx - vp.dstX) / Math.max(1, vp.dstW)) * vp.virtualW;
+        const vy = ((cy - vp.dstY) / Math.max(1, vp.dstH)) * vp.virtualH;
+        return {
+          vx,
+          vy,
+          inside: vx >= 0 && vx <= vp.virtualW && vy >= 0 && vy <= vp.virtualH,
+        };
+      }
+
       getCursorAim(mouseEvent = null) {
         const out = this.cursorAimScratch;
         const useMouse = Boolean(mouseEvent) || this.input.mouseHasMoved;
-        if (useMouse && this.canvas) {
+        if (useMouse) {
           const cx = mouseEvent ? mouseEvent.clientX : this.input.mouseClientX;
           const cy = mouseEvent ? mouseEvent.clientY : this.input.mouseClientY;
-          const coords = clientToWorldCoords(
-            cx,
-            cy,
-            this.canvas.getBoundingClientRect(),
-            this.renderer.viewport,
-            this.camX,
-            this.camY
-          );
-          const dx = coords.worldX - this.player.x;
-          const dy = coords.worldY - this.player.y;
+          const mapped = this.clientToVirtual(cx, cy);
+          const offsetX = Math.round(this.renderer.viewW * 0.5 - this.camX * CELL_W);
+          const offsetY = Math.round(this.renderer.viewH * 0.5 - this.camY * CELL_H);
+          const worldX = (mapped.vx - offsetX) / CELL_W;
+          const worldY = (mapped.vy - offsetY) / CELL_H;
+          const dx = worldX - this.player.x;
+          const dy = worldY - this.player.y;
           const mag = Math.hypot(dx, dy);
-          out.vx = coords.vx;
-          out.vy = coords.vy;
-          out.worldX = coords.worldX;
-          out.worldY = coords.worldY;
+          out.vx = mapped.vx;
+          out.vy = mapped.vy;
+          out.worldX = worldX;
+          out.worldY = worldY;
+          out.inside = mapped.inside;
           if (mag > 1e-4) {
             out.dirX = dx / mag;
             out.dirY = dy / mag;
@@ -6471,11 +5936,12 @@
             out.dirX = this.player.facingX;
             out.dirY = this.player.facingY;
           }
-          out.hasCursor = true;
+          out.hasCursor = mapped.inside;
         } else {
           out.dirX = this.player.facingX;
           out.dirY = this.player.facingY;
           out.hasCursor = false;
+          out.inside = false;
         }
         return out;
       }
@@ -6486,9 +5952,19 @@
           ui.showCrosshair = false;
           ui.showAimLine = false;
           ui.enemyHovered = false;
+          document.body.dataset.cursorHidden = 'false';
           return ui;
         }
         const aim = this.getCursorAim(null);
+        const osdOpen = this.crtBridge && this.crtBridge.isOsdOpen ? this.crtBridge.isOsdOpen() : false;
+        if (!aim.inside || osdOpen || this.hoveredUiId) {
+          ui.showCrosshair = false;
+          ui.showAimLine = false;
+          ui.enemyHovered = false;
+          document.body.dataset.cursorHidden = 'false';
+          return ui;
+        }
+        document.body.dataset.cursorHidden = 'true';
         ui.showCrosshair = true;
         ui.vx = aim.vx;
         ui.vy = aim.vy;
@@ -6535,54 +6011,15 @@
 
       syncCombatHud() {
         if (!this.player) return;
-        if (this.player.level !== this.lastHudLv) {
-          this.lastHudLv = this.player.level;
-          this.hudLvEl.textContent = String(this.player.level);
-        }
-        if (this.player.kills !== this.lastHudKills) {
-          this.lastHudKills = this.player.kills;
-          this.hudKillsEl.textContent = String(this.player.kills);
-        }
+        this.lastHudLv = this.player.level;
+        this.lastHudKills = this.player.kills;
       }
 
       syncExploredHud() {
         const pct = this.map.getExploredPercent();
-        if (pct !== this.lastExploredPct) {
-          this.lastExploredPct = pct;
-          const label = `${pct}%`;
-          this.hudExploredEl.textContent = label;
-          this.menuExploredEl.textContent = label;
-          document.body.dataset.explored = String(pct);
-        }
+        this.lastExploredPct = pct;
+        document.body.dataset.explored = String(pct);
         document.body.dataset.seed = String(this.map.seed);
-      }
-
-      syncPerfHud(force = false) {
-        if (!this.settings.showFps) {
-          this.hudPerfEl.hidden = true;
-          return;
-        }
-        this.hudPerfEl.hidden = false;
-        if (force || this.fpsSamples === 0) {
-          const vp = this.renderer.viewport;
-          this.hudPerfEl.textContent = `FPS:${this.displayFps} ${this.displayFrameMs.toFixed(1)}ms ${vp.label} ${this.settings.aspectRatio} C:${this.renderer.lastChunksDrawn} E:${this.entities.aliveCount}(${this.entities.activeCount}/${this.entities.asleepCount})`;
-        }
-      }
-
-      syncSettingsUi() {
-        document.getElementById('val-resolution').textContent = this.settings.resolutionPreset;
-        document.getElementById('val-aspect').textContent = this.settings.aspectRatio;
-        document.getElementById('val-integer').textContent = this.settings.integerScaling ? 'On' : 'Off';
-        document.getElementById('val-crt').textContent = this.settings.crtEnabled ? 'On' : 'Off';
-        document.getElementById('val-chromatic').textContent = this.settings.chromaticEnabled ? 'On' : 'Off';
-        const glowLabel = this.settings.glowMode === 'off' ? 'Off' : this.settings.glowMode === 'low' ? 'Low' : 'High';
-        document.getElementById('val-glow').textContent = glowLabel;
-        document.getElementById('val-dmg-nums').textContent = this.settings.showDamageNumbers ? 'On' : 'Off';
-        document.getElementById('val-aim-line').textContent = this.settings.aimLine ? 'On' : 'Off';
-        document.getElementById('val-shake').textContent = this.settings.screenShake ? 'On' : 'Off';
-        document.getElementById('val-fps').textContent = this.settings.showFps ? 'On' : 'Off';
-        this.syncPerfHud(true);
-        this.highlightMenuIndex(this.selectedMenuIdx);
       }
 
       applySettings(next) {
@@ -6592,63 +6029,59 @@
         if (this.map) {
           this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
         }
-        this.syncSettingsUi();
-        // Re-render current frame immediately so changes apply visibly even while paused
-        if (this.map) {
-          this.renderer.render(
-            this.map, this.player, this.entities,
-            this.camX, this.camY, this.time,
-            this.debugOverview, this.debugEntities, this.state !== 'title', null
-          );
-          this.syncPerfHud(true);
-        }
       }
 
-      cycleSetting(key, dir = 1) {
-        const next = { ...this.settings };
-        if (key === 'resolutionPreset') {
-          const idx = RESOLUTION_PRESETS.indexOf(next.resolutionPreset);
-          next.resolutionPreset = RESOLUTION_PRESETS[(idx + dir + RESOLUTION_PRESETS.length) % RESOLUTION_PRESETS.length];
-        } else if (key === 'aspectRatio') {
-          const idx = ASPECT_RATIOS.indexOf(next.aspectRatio);
-          next.aspectRatio = ASPECT_RATIOS[(idx + dir + ASPECT_RATIOS.length) % ASPECT_RATIOS.length];
-        } else if (key === 'glowMode') {
-          const idx = GLOW_MODES.indexOf(next.glowMode);
-          next.glowMode = GLOW_MODES[(idx + dir + GLOW_MODES.length) % GLOW_MODES.length];
-        } else if (
-          key === 'integerScaling' ||
-          key === 'crtEnabled' ||
-          key === 'chromaticEnabled' ||
-          key === 'showDamageNumbers' ||
-          key === 'aimLine' ||
-          key === 'screenShake' ||
-          key === 'showFps'
-        ) {
-          next[key] = !next[key];
+      getMenuItemValue(item) {
+        if (item.id === 'resolutionPreset') return this.settings.resolutionPreset;
+        if (item.id === 'aspectRatio') return this.settings.aspectRatio;
+        if (item.id === 'integerScaling') return this.settings.integerScaling ? 'On' : 'Off';
+        if (item.id === 'crtAge') {
+          const age = this.crtBridge ? this.crtBridge.getAge() : 0;
+          return `${Math.round(age * 100)}%`;
         }
-        this.applySettings(next);
+        if (item.id === 'crtDegauss') return '[Trigger]';
+        if (item.id === 'crtOsd') return '[F10]';
+        if (item.id === 'glowMode') return this.settings.glowMode === 'off' ? 'Off' : this.settings.glowMode === 'low' ? 'Low' : 'High';
+        if (item.id === 'showDamageNumbers') return this.settings.showDamageNumbers ? 'On' : 'Off';
+        if (item.id === 'screenShake') return this.settings.screenShake ? 'On' : 'Off';
+        if (item.id === 'aimLine') return this.settings.aimLine ? 'On' : 'Off';
+        if (item.id === 'showFps') return this.settings.showFps ? 'On' : 'Off';
+        return item.hint || '';
       }
 
-      highlightMenuIndex(idx) {
-        const len = this.menuButtons.length;
-        this.selectedMenuIdx = ((idx % len) + len) % len;
-        for (let i = 0; i < len; i++) {
-          this.menuButtons[i].classList.toggle('is-selected', i === this.selectedMenuIdx);
-        }
-      }
-
-      activateMenuItem(btn, dir = 1) {
-        if (!btn) return;
-        const setting = btn.dataset.setting;
-        const action = btn.dataset.action;
-        if (setting) {
-          this.cycleSetting(setting, dir);
-        } else if (action === 'resume') {
+      activateMenuItem(idx, dir = 1) {
+        const item = PAUSE_MENU_ITEMS[idx];
+        if (!item) return;
+        if (item.kind === 'setting') {
+          const next = { ...this.settings };
+          if (item.id === 'resolutionPreset') {
+            const cur = RESOLUTION_PRESETS.indexOf(next.resolutionPreset);
+            next.resolutionPreset = RESOLUTION_PRESETS[(cur + dir + RESOLUTION_PRESETS.length) % RESOLUTION_PRESETS.length];
+          } else if (item.id === 'aspectRatio') {
+            const cur = ASPECT_RATIOS.indexOf(next.aspectRatio);
+            next.aspectRatio = ASPECT_RATIOS[(cur + dir + ASPECT_RATIOS.length) % ASPECT_RATIOS.length];
+          } else if (item.id === 'glowMode') {
+            const cur = GLOW_MODES.indexOf(next.glowMode);
+            next.glowMode = GLOW_MODES[(cur + dir + GLOW_MODES.length) % GLOW_MODES.length];
+          } else {
+            next[item.id] = !next[item.id];
+          }
+          this.applySettings(next);
+        } else if (item.id === 'crtAge' && this.crtBridge) {
+          const cur = Math.round(this.crtBridge.getAge() * 10);
+          const nextAge = clamp(cur + dir, 0, 10) / 10;
+          this.crtBridge.setAge(nextAge);
+        } else if (item.id === 'crtDegauss' && this.crtBridge) {
+          this.crtBridge.triggerDegauss();
+        } else if (item.id === 'crtOsd' && this.crtBridge) {
           this.setState('playing');
-        } else if (action === 'regen') {
+          this.crtBridge.toggleOsd();
+        } else if (item.id === 'resume') {
+          this.setState('playing');
+        } else if (item.id === 'regen') {
           this.initSeed(this.randomSeed());
           this.setState('playing');
-        } else if (action === 'title') {
+        } else if (item.id === 'title') {
           this.setState('title');
         }
       }
@@ -6662,9 +6095,7 @@
           } else if (document.exitFullscreen) {
             Promise.resolve(document.exitFullscreen()).catch(() => {});
           }
-        } catch {
-          // Ignore environments where Fullscreen API is unavailable
-        }
+        } catch {}
       }
 
       setState(nextState) {
@@ -6672,21 +6103,77 @@
         document.body.dataset.state = nextState;
         this.input.clear();
         this.accumulator = 0;
-        if (nextState === 'playing') {
-          if (document.activeElement && document.activeElement !== this.canvas) {
-            document.activeElement.blur();
-          }
-          this.canvas.focus({ preventScroll: true });
-        } else if (nextState === 'paused') {
-          this.menuSeedEl.textContent = String(this.map.seed);
-          this.menuExploredEl.textContent = `${this.map.getExploredPercent()}%`;
-          this.highlightMenuIndex(this.selectedMenuIdx);
-        } else if (nextState === 'dead') {
-          this.deathLvEl.textContent = String(this.player.level);
-          this.deathKillsEl.textContent = String(this.player.kills);
-          this.deathExpEl.textContent = `${Math.floor(this.player.exp)}/${this.player.expToNext}`;
-          this.deathExploredEl.textContent = `${this.map.getExploredPercent()}%`;
+        this.seedEditing = false;
+        this.hoveredUiId = null;
+        if (nextState !== 'playing') {
+          document.body.dataset.cursorHidden = 'false';
         }
+      }
+
+      findHitBox(vx, vy) {
+        for (let i = this.uiHitBoxes.length - 1; i >= 0; i--) {
+          const b = this.uiHitBoxes[i];
+          if (vx >= b.x && vx <= b.x + b.w && vy >= b.y && vy <= b.y + b.h) {
+            return b;
+          }
+        }
+        return null;
+      }
+
+      handleInScreenClick(vx, vy) {
+        const hit = this.findHitBox(vx, vy);
+        if (!hit) {
+          this.seedEditing = false;
+          return false;
+        }
+        if (hit.id === 'hud-menu') {
+          if (this.state !== 'dead') {
+            this.setState(this.state === 'paused' ? 'playing' : 'paused');
+          }
+          return true;
+        }
+        if (hit.id === 'hud-regen') {
+          this.initSeed(this.randomSeed());
+          if (this.state !== 'title') this.setState('playing');
+          return true;
+        }
+        if (hit.id === 'spell') {
+          const def = SPELL_TYPE_LIST[hit.meta];
+          if (def && this.player) {
+            this.player.activeSpellId = def.id;
+            if (def.labelTemplate) {
+              this.entities.spawnFloatTemplate(this.player.x, this.player.y - 0.95, def.labelTemplate, def.projColorId, 0.75);
+            }
+          }
+          return true;
+        }
+        if (hit.id === 'title-start') {
+          this.setState('playing');
+          return true;
+        }
+        if (hit.id === 'death-respawn') {
+          if (this.state === 'dead') this.respawn();
+          return true;
+        }
+        if (hit.id === 'menu-item') {
+          this.seedEditing = false;
+          this.selectedMenuIdx = hit.meta;
+          this.activateMenuItem(hit.meta, 1);
+          return true;
+        }
+        if (hit.id === 'seed-input') {
+          this.seedEditing = true;
+          return true;
+        }
+        if (hit.id === 'seed-load') {
+          const parsed = parseInt(this.seedEditStr.replace(/\D/g, ''), 10);
+          if (!Number.isNaN(parsed) && parsed > 0) {
+            this.initSeed(parsed);
+            this.setState('playing');
+          }
+          return true;
+        }
+        return false;
       }
 
       bindUi() {
@@ -6709,6 +6196,10 @@
           this.triggerSpark(e);
         };
         this.input.onEscape = () => {
+          if (this.seedEditing) {
+            this.seedEditing = false;
+            return;
+          }
           if (this.state === 'playing') this.setState('paused');
           else if (this.state === 'paused') this.setState('playing');
         };
@@ -6721,29 +6212,13 @@
         };
         this.input.onF4 = () => {
           this.debugOverview = !this.debugOverview;
-          if (this.map && this.state === 'paused') {
-            this.renderer.render(
-              this.map, this.player, this.entities,
-              this.camX, this.camY, this.time,
-              this.debugOverview, this.debugEntities, true
-            );
-          }
         };
         this.input.onF5 = () => {
-          if (!DEBUG_ENABLED) return;
-          this.debugEntities = !this.debugEntities;
-          if (this.map && this.state === 'paused') {
-            this.renderer.render(
-              this.map, this.player, this.entities,
-              this.camX, this.camY, this.time,
-              this.debugOverview, this.debugEntities, true
-            );
-          }
+          if (DEBUG_ENABLED) this.debugEntities = !this.debugEntities;
         };
         this.input.onF6 = () => {
           if (!DEBUG_ENABLED || this.state !== 'playing') return;
           this.entities.spawnRatNearPlayer(this.map, this.player);
-          this.syncPerfHud(true);
         };
         this.input.onF7 = () => {
           if (!DEBUG_ENABLED || this.state !== 'playing' || !this.player || this.player.hp <= 0) return;
@@ -6769,82 +6244,454 @@
             this.entities.spawnFloatTemplate(this.player.x, this.player.y - 0.95, def.labelTemplate, def.projColorId, 0.75);
           }
         };
+        this.input.onSeedEditKey = (e) => {
+          if (!this.seedEditing || this.state !== 'paused') return false;
+          if (e.key === 'Escape') {
+            this.seedEditing = false;
+            return true;
+          }
+          if (e.key === 'Enter') {
+            const parsed = parseInt(this.seedEditStr.replace(/\D/g, ''), 10);
+            if (!Number.isNaN(parsed) && parsed > 0) {
+              this.initSeed(parsed);
+              this.setState('playing');
+            }
+            this.seedEditing = false;
+            return true;
+          }
+          if (e.key === 'Backspace') {
+            this.seedEditStr = this.seedEditStr.slice(0, -1);
+            return true;
+          }
+          if (/^[0-9]$/.test(e.key) && this.seedEditStr.length < 10) {
+            this.seedEditStr += e.key;
+            return true;
+          }
+          return true;
+        };
         this.input.onMenuKey = (e) => {
           const code = e.code;
+          const len = PAUSE_MENU_ITEMS.length;
           if (code === 'KeyW' || code === 'ArrowUp') {
-            this.highlightMenuIndex(this.selectedMenuIdx - 1);
+            this.selectedMenuIdx = (this.selectedMenuIdx - 1 + len) % len;
             return true;
           }
           if (code === 'KeyS' || code === 'ArrowDown') {
-            this.highlightMenuIndex(this.selectedMenuIdx + 1);
+            this.selectedMenuIdx = (this.selectedMenuIdx + 1) % len;
             return true;
           }
           if (code === 'KeyA' || code === 'ArrowLeft') {
-            this.activateMenuItem(this.menuButtons[this.selectedMenuIdx], -1);
+            this.activateMenuItem(this.selectedMenuIdx, -1);
             return true;
           }
           if (code === 'KeyD' || code === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
-            this.activateMenuItem(this.menuButtons[this.selectedMenuIdx], 1);
+            this.activateMenuItem(this.selectedMenuIdx, 1);
             return true;
           }
           return false;
         };
-
-        document.getElementById('btn-start').addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          this.setState('playing');
-        });
-
-        document.getElementById('btn-respawn').addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          if (this.state === 'dead') this.respawn();
-        });
-
-        document.getElementById('btn-menu').addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          if (this.state === 'dead') return;
-          this.setState(this.state === 'paused' ? 'playing' : 'paused');
-        });
-
-        document.getElementById('btn-hud-regen').addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          this.initSeed(this.randomSeed());
-          if (this.state === 'playing' && this.canvas) {
-            this.canvas.focus({ preventScroll: true });
+        this.input.onPointerMove = (e) => {
+          const mapped = this.clientToVirtual(e.clientX, e.clientY);
+          if (!mapped.inside) {
+            this.hoveredUiId = null;
+            return;
           }
-        });
-
-        this.menuButtons.forEach((btn, idx) => {
-          btn.addEventListener('mouseenter', () => {
-            this.highlightMenuIndex(idx);
-          });
-          btn.addEventListener('click', (e) => {
-            e.currentTarget.blur();
-            this.highlightMenuIndex(idx);
-            this.activateMenuItem(btn, 1);
-          });
-        });
-
-        document.getElementById('seed-form').addEventListener('submit', (e) => {
-          e.preventDefault();
-          const parsed = parseInt(this.seedInput.value.replace(/\D/g, ''), 10);
-          if (!Number.isNaN(parsed) && parsed > 0) {
-            this.initSeed(parsed);
-            this.setState('playing');
+          const hit = this.findHitBox(mapped.vx, mapped.vy);
+          this.hoveredUiId = hit ? (hit.id + (hit.meta !== undefined ? ':' + hit.meta : '')) : null;
+          if (hit && hit.id === 'menu-item' && this.state === 'paused') {
+            this.selectedMenuIdx = hit.meta;
           }
-        });
+        };
+        this.input.onRawMouseDown = (e) => {
+          const mapped = this.clientToVirtual(e.clientX, e.clientY);
+          if (!mapped.inside) return true;
+          if (e.button === 0 && this.handleInScreenClick(mapped.vx, mapped.vy)) {
+            return true;
+          }
+          return false;
+        };
       }
 
-      loop(ts) {
-        requestAnimationFrame((nextTs) => this.loop(nextTs));
-        if (!this.lastTs) this.lastTs = ts;
-        const rawDt = (ts - this.lastTs) / 1000;
-        this.lastTs = ts;
-        // Clamp dt to prevent tunneling / spiral of death after tab switches
+      drawInScreenUi(vctx, vw, vh) {
+        this.uiHitBoxes.length = 0;
+
+        if (this.state !== 'title') {
+          this.drawInScreenTopBar(vctx, vw, vh);
+          this.drawInScreenSpellBar(vctx, vw, vh);
+        }
+
+        if (this.state === 'title') {
+          this.drawInScreenTitle(vctx, vw, vh);
+        } else if (this.state === 'paused') {
+          this.drawInScreenPauseMenu(vctx, vw, vh);
+        } else if (this.state === 'dead') {
+          this.drawInScreenDeathScreen(vctx, vw, vh);
+        }
+      }
+
+      drawInScreenTopBar(vctx, vw, vh) {
+        const barH = clamp(Math.round(vh * 0.044), 22, 28);
+        const fontPx = clamp(Math.round(barH * 0.52), 10, 14);
+        vctx.save();
+        vctx.fillStyle = 'rgba(0, 0, 0, 0.90)';
+        vctx.fillRect(0, 0, vw, barH);
+        vctx.fillStyle = 'rgba(255, 154, 31, 0.34)';
+        vctx.fillRect(0, barH - 1, vw, 1);
+
+        vctx.font = `700 ${fontPx}px ${FONT_STACK}`;
+        vctx.textBaseline = 'middle';
+        const cy = Math.round(barH * 0.5);
+
+        // [Esc:Menu] button
+        const menuLabel = '[Esc:Menu]';
+        const menuW = Math.ceil(vctx.measureText(menuLabel).width) + 10;
+        const menuHover = this.hoveredUiId === 'hud-menu';
+        vctx.fillStyle = menuHover ? '#ffffff' : '#3dff5c';
+        vctx.textAlign = 'left';
+        vctx.fillText(menuLabel, 8, cy);
+        this.uiHitBoxes.push({ id: 'hud-menu', x: 4, y: 0, w: menuW, h: barH });
+
+        let leftX = 12 + menuW;
+        const lvTxt = `Lv:1-1`;
+        vctx.fillStyle = '#f2f4f8';
+        vctx.fillText(lvTxt, leftX, cy);
+        leftX += vctx.measureText(lvTxt).width + 4;
+
+        if (vw >= 620) {
+          vctx.fillStyle = '#ff9a1f';
+          vctx.fillText('->Explore', leftX, cy);
+        }
+
+        // Right group: Explored, Seed [R], Lv, Kills
+        vctx.textAlign = 'right';
+        let rx = vw - 8;
+
+        const killsTxt = `Kills:${this.player ? this.player.kills : 0}`;
+        vctx.fillStyle = '#ff9a1f';
+        vctx.fillText(killsTxt, rx, cy);
+        rx -= vctx.measureText(killsTxt).width + 12;
+
+        const plvTxt = `Lv:${this.player ? this.player.level : 1}`;
+        vctx.fillStyle = '#3dff5c';
+        vctx.fillText(plvTxt, rx, cy);
+        rx -= vctx.measureText(plvTxt).width + 12;
+
+        const rBtnTxt = '[R]';
+        const rBtnW = Math.ceil(vctx.measureText(rBtnTxt).width) + 6;
+        const rHover = this.hoveredUiId === 'hud-regen';
+        vctx.fillStyle = rHover ? '#ffe066' : '#ff9a1f';
+        vctx.fillText(rBtnTxt, rx, cy);
+        this.uiHitBoxes.push({ id: 'hud-regen', x: rx - rBtnW, y: 0, w: rBtnW + 4, h: barH });
+        rx -= rBtnW + 4;
+
+        const seedTxt = `Seed:${this.map ? this.map.seed : 0}`;
+        vctx.fillStyle = '#c2b3ff';
+        vctx.fillText(seedTxt, rx, cy);
+        rx -= vctx.measureText(seedTxt).width + 12;
+
+        const expTxt = `Exp:${this.lastExploredPct >= 0 ? this.lastExploredPct : 0}%`;
+        vctx.fillStyle = '#f2f4f8';
+        vctx.fillText(expTxt, rx, cy);
+        rx -= vctx.measureText(expTxt).width + 10;
+
+        // Center FPS pill when enabled and room allows
+        if (this.settings.showFps && vw >= 600) {
+          const fpsTxt = `FPS:${this.displayFps} ${this.displayFrameMs.toFixed(1)}ms`;
+          const fw = Math.ceil(vctx.measureText(fpsTxt).width) + 12;
+          const fx = Math.round(vw * 0.45 - fw * 0.5);
+          if (fx > leftX + 60 && fx + fw < rx - 6) {
+            vctx.fillStyle = 'rgba(14, 24, 34, 0.85)';
+            vctx.fillRect(fx, 3, fw, barH - 6);
+            vctx.strokeStyle = 'rgba(142, 230, 255, 0.35)';
+            vctx.lineWidth = 1;
+            vctx.strokeRect(fx + 0.5, 3.5, fw - 1, barH - 7);
+            vctx.textAlign = 'center';
+            vctx.fillStyle = '#8ee6ff';
+            vctx.fillText(fpsTxt, fx + fw * 0.5, cy);
+          }
+        }
+        vctx.restore();
+      }
+
+      drawInScreenSpellBar(vctx, vw, vh) {
+        if (!this.player) return;
+        const fontPx = clamp(Math.round(vh / 52), 10, 14);
+        const padX = 8;
+        const boxH = fontPx + 10;
+        const margin = clamp(Math.round(vh * 0.018), 8, 16);
+
+        vctx.save();
+        vctx.font = `700 ${fontPx}px ${FONT_STACK}`;
+        vctx.textBaseline = 'middle';
+        vctx.textAlign = 'center';
+
+        const gap = 6;
+        const widths = [];
+        let totalW = 0;
+        for (let i = 0; i < SPELL_TYPE_LIST.length; i++) {
+          const s = SPELL_TYPE_LIST[i];
+          const label = `[${i + 1}]${s.name}`;
+          const w = Math.ceil(vctx.measureText(label).width) + padX * 2;
+          widths.push(w);
+          totalW += w + (i > 0 ? gap : 0);
+        }
+
+        let x = vw - margin - totalW;
+        const y = vh - margin - boxH;
+        const spellColors = ['#66f7ff', '#ff8428', '#6ef7d8', '#3dff5c'];
+
+        for (let i = 0; i < SPELL_TYPE_LIST.length; i++) {
+          const s = SPELL_TYPE_LIST[i];
+          const w = widths[i];
+          const active = this.player.activeSpellId === s.id;
+          const hovered = this.hoveredUiId === `spell:${i}`;
+          const col = spellColors[i] || '#66f7ff';
+
+          vctx.fillStyle = active ? 'rgba(18, 22, 36, 0.92)' : 'rgba(5, 5, 9, 0.80)';
+          vctx.fillRect(x, y, w, boxH);
+          vctx.strokeStyle = active || hovered ? col : 'rgba(124, 130, 152, 0.45)';
+          vctx.lineWidth = active ? 1.5 : 1;
+          vctx.strokeRect(x + 0.5, y + 0.5, w - 1, boxH - 1);
+
+          vctx.fillStyle = active || hovered ? col : '#9da4ba';
+          vctx.fillText(`[${i + 1}]${s.name}`, x + w * 0.5, y + boxH * 0.5 + 0.5);
+          this.uiHitBoxes.push({ id: 'spell', meta: i, x, y, w, h: boxH });
+          x += w + gap;
+        }
+        vctx.restore();
+      }
+
+      drawInScreenTitle(vctx, vw, vh) {
+        const panelW = Math.min(480, vw - 36);
+        const panelH = Math.min(286, vh - 36);
+        const px = Math.round((vw - panelW) * 0.5);
+        const py = Math.round((vh - panelH) * 0.5);
+
+        vctx.save();
+        vctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+        vctx.fillRect(0, 0, vw, vh);
+
+        vctx.fillStyle = 'rgba(6, 5, 10, 0.94)';
+        vctx.fillRect(px, py, panelW, panelH);
+        vctx.strokeStyle = 'rgba(255, 154, 31, 0.78)';
+        vctx.lineWidth = 1.5;
+        vctx.strokeRect(px + 0.5, py + 0.5, panelW - 1, panelH - 1);
+
+        // Inner dashed accent frame
+        const lx = px + 22;
+        const ly = py + 18;
+        const lw = panelW - 44;
+        const lh = 94;
+        vctx.save();
+        vctx.setLineDash([6, 4]);
+        vctx.strokeStyle = '#ff9a1f';
+        vctx.lineWidth = 1.2;
+        vctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
+        vctx.restore();
+
+        vctx.textAlign = 'center';
+        vctx.textBaseline = 'middle';
+
+        vctx.font = `700 13px ${FONT_STACK}`;
+        vctx.fillStyle = '#ff9a1f';
+        vctx.fillText('+== 2.5D ASCII ROGUELIKE ==+', vw * 0.5, ly + 20);
+
+        vctx.font = `700 34px ${FONT_STACK}`;
+        vctx.fillStyle = '#3dff5c';
+        vctx.fillText('C R Y P T', vw * 0.5, ly + 53);
+
+        vctx.font = `700 11px ${FONT_STACK}`;
+        vctx.fillStyle = '#8b6fe8';
+        vctx.fillText('#=#=# EXTRUDED GLYPH DEPTH #=#=#', vw * 0.5, ly + 80);
+
+        vctx.font = `500 12px ${FONT_STACK}`;
+        vctx.fillStyle = '#9aa1b8';
+        vctx.fillText('Procedural dungeon · 2.5D occluded walls · Fog of war', vw * 0.5, ly + lh + 24);
+
+        // Enter Dungeon CTA button
+        const btnW = lw;
+        const btnH = 44;
+        const bx = lx;
+        const by = ly + lh + 48;
+        const hover = this.hoveredUiId === 'title-start';
+        vctx.fillStyle = hover ? '#3dff5c' : 'rgba(61, 255, 92, 0.12)';
+        vctx.fillRect(bx, by, btnW, btnH);
+        vctx.strokeStyle = '#3dff5c';
+        vctx.lineWidth = 1.5;
+        vctx.strokeRect(bx + 0.5, by + 0.5, btnW - 1, btnH - 1);
+        vctx.font = `700 15px ${FONT_STACK}`;
+        vctx.fillStyle = hover ? '#000000' : '#3dff5c';
+        vctx.fillText('[ Enter / Space ] Enter Dungeon', vw * 0.5, by + btnH * 0.5);
+        this.uiHitBoxes.push({ id: 'title-start', x: bx, y: by, w: btnW, h: btnH });
+
+        vctx.font = `600 11px ${FONT_STACK}`;
+        vctx.fillStyle = '#9aa1b8';
+        vctx.fillText('WASD Move · Click/Space Knife · R-Click/Q Spark · 1-4 Spell', vw * 0.5, by + btnH + 26);
+        vctx.fillStyle = '#ff9a1f';
+        vctx.fillText('Esc Game Menu · R New Seed · F10 CRT Hardware OSD', vw * 0.5, by + btnH + 44);
+        vctx.restore();
+      }
+
+      drawInScreenPauseMenu(vctx, vw, vh) {
+        const panelW = Math.min(480, vw - 28);
+        const rowH = clamp(Math.floor((vh - 156) / PAUSE_MENU_ITEMS.length), 18, 25);
+        const headerH = 54;
+        const seedRowH = 34;
+        const footerH = 26;
+        const panelH = headerH + PAUSE_MENU_ITEMS.length * rowH + seedRowH + footerH + 14;
+        const px = Math.round((vw - panelW) * 0.5);
+        const py = Math.round(Math.max(26, (vh - panelH) * 0.5));
+
+        vctx.save();
+        vctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        vctx.fillRect(0, 0, vw, vh);
+
+        vctx.fillStyle = 'rgba(6, 5, 10, 0.96)';
+        vctx.fillRect(px, py, panelW, panelH);
+        vctx.strokeStyle = 'rgba(255, 154, 31, 0.78)';
+        vctx.lineWidth = 1.5;
+        vctx.strokeRect(px + 0.5, py + 0.5, panelW - 1, panelH - 1);
+
+        vctx.textAlign = 'center';
+        vctx.textBaseline = 'middle';
+        vctx.font = `700 16px ${FONT_STACK}`;
+        vctx.fillStyle = '#ff9a1f';
+        vctx.fillText('+== SYSTEM SETTINGS ==+', vw * 0.5, py + 20);
+
+        vctx.font = `600 12px ${FONT_STACK}`;
+        vctx.fillStyle = '#9aa1b8';
+        vctx.fillText(`Seed: ${this.map.seed}   |   Explored: ${this.lastExploredPct}%`, vw * 0.5, py + 41);
+
+        const listX = px + 14;
+        const listW = panelW - 28;
+        let ry = py + headerH;
+        const itemFont = clamp(rowH - 8, 10, 13);
+        vctx.font = `600 ${itemFont}px ${FONT_STACK}`;
+
+        for (let i = 0; i < PAUSE_MENU_ITEMS.length; i++) {
+          const item = PAUSE_MENU_ITEMS[i];
+          const sel = i === this.selectedMenuIdx;
+          const hov = this.hoveredUiId === `menu-item:${i}`;
+          const active = sel || hov;
+
+          vctx.fillStyle = active ? 'rgba(61, 255, 92, 0.14)' : 'rgba(12, 10, 20, 0.85)';
+          vctx.fillRect(listX, ry + 1, listW, rowH - 2);
+          vctx.strokeStyle = active ? '#3dff5c' : 'rgba(107, 63, 212, 0.35)';
+          vctx.lineWidth = 1;
+          vctx.strokeRect(listX + 0.5, ry + 1.5, listW - 1, rowH - 3);
+
+          const midY = ry + rowH * 0.5;
+          vctx.textAlign = 'left';
+          vctx.fillStyle = active ? '#3dff5c' : '#f2f4f8';
+          vctx.fillText((sel ? '> ' : '  ') + item.label, listX + 8, midY);
+
+          vctx.textAlign = 'right';
+          vctx.fillStyle = item.kind === 'action' ? '#3dff5c' : (active ? '#ffe066' : '#ff9a1f');
+          vctx.fillText(this.getMenuItemValue(item), listX + listW - 8, midY);
+
+          this.uiHitBoxes.push({ id: 'menu-item', meta: i, x: listX, y: ry, w: listW, h: rowH });
+          ry += rowH;
+        }
+
+        // Seed input box + Load Seed button
+        ry += 6;
+        const loadW = 92;
+        const inputW = listW - loadW - 8;
+        const inputH = 26;
+        vctx.fillStyle = '#050408';
+        vctx.fillRect(listX, ry, inputW, inputH);
+        vctx.strokeStyle = this.seedEditing ? '#ff9a1f' : 'rgba(107, 63, 212, 0.65)';
+        vctx.strokeRect(listX + 0.5, ry + 0.5, inputW - 1, inputH - 1);
+
+        vctx.textAlign = 'left';
+        vctx.font = `600 12px ${FONT_STACK}`;
+        vctx.fillStyle = '#f2f4f8';
+        const caret = this.seedEditing && Math.floor(this.time * 2) % 2 === 0 ? '_' : '';
+        vctx.fillText(`Seed: ${this.seedEditStr}${caret}`, listX + 8, ry + inputH * 0.5);
+        this.uiHitBoxes.push({ id: 'seed-input', x: listX, y: ry, w: inputW, h: inputH });
+
+        const bx = listX + inputW + 8;
+        const bHov = this.hoveredUiId === 'seed-load';
+        vctx.fillStyle = bHov ? 'rgba(107, 63, 212, 0.55)' : 'rgba(107, 63, 212, 0.25)';
+        vctx.fillRect(bx, ry, loadW, inputH);
+        vctx.strokeStyle = 'rgba(107, 63, 212, 0.85)';
+        vctx.strokeRect(bx + 0.5, ry + 0.5, loadW - 1, inputH - 1);
+        vctx.textAlign = 'center';
+        vctx.fillStyle = '#e0d4ff';
+        vctx.fillText('Load Seed', bx + loadW * 0.5, ry + inputH * 0.5);
+        this.uiHitBoxes.push({ id: 'seed-load', x: bx, y: ry, w: loadW, h: inputH });
+
+        vctx.font = `500 11px ${FONT_STACK}`;
+        vctx.fillStyle = '#9aa1b8';
+        vctx.fillText('W/S Select · A/D/Enter Change · F10 CRT OSD · Esc Resume', vw * 0.5, ry + inputH + 16);
+        vctx.restore();
+      }
+
+      drawInScreenDeathScreen(vctx, vw, vh) {
+        const panelW = Math.min(440, vw - 36);
+        const panelH = 224;
+        const px = Math.round((vw - panelW) * 0.5);
+        const py = Math.round((vh - panelH) * 0.5);
+
+        vctx.save();
+        vctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+        vctx.fillRect(0, 0, vw, vh);
+
+        vctx.fillStyle = 'rgba(12, 6, 10, 0.95)';
+        vctx.fillRect(px, py, panelW, panelH);
+        vctx.strokeStyle = '#ff4d5a';
+        vctx.lineWidth = 1.5;
+        vctx.strokeRect(px + 0.5, py + 0.5, panelW - 1, panelH - 1);
+
+        vctx.textAlign = 'center';
+        vctx.textBaseline = 'middle';
+        vctx.font = `700 22px ${FONT_STACK}`;
+        vctx.fillStyle = '#ff4d5a';
+        vctx.fillText('+== YOU DIED ==+', vw * 0.5, py + 30);
+
+        vctx.font = `500 12px ${FONT_STACK}`;
+        vctx.fillStyle = '#9aa1b8';
+        vctx.fillText('You fell in the depths of the crypt.', vw * 0.5, py + 56);
+
+        const sx = px + 22;
+        const sy = py + 76;
+        const sw = panelW - 44;
+        const sh = 58;
+        vctx.fillStyle = 'rgba(20, 10, 14, 0.85)';
+        vctx.fillRect(sx, sy, sw, sh);
+        vctx.strokeStyle = 'rgba(255, 77, 90, 0.35)';
+        vctx.lineWidth = 1;
+        vctx.strokeRect(sx + 0.5, sy + 0.5, sw - 1, sh - 1);
+
+        vctx.font = `600 12px ${FONT_STACK}`;
+        vctx.fillStyle = '#f2f4f8';
+        vctx.fillText(`Level: ${this.player.level}    |    Kills: ${this.player.kills}`, vw * 0.5, sy + 19);
+        vctx.fillText(`EXP: ${Math.floor(this.player.exp)}/${this.player.expToNext}    |    Explored: ${this.lastExploredPct}%`, vw * 0.5, sy + 40);
+
+        const btnW = sw;
+        const btnH = 40;
+        const by = sy + sh + 14;
+        const hover = this.hoveredUiId === 'death-respawn';
+        vctx.fillStyle = hover ? '#3dff5c' : 'rgba(61, 255, 92, 0.12)';
+        vctx.fillRect(sx, by, btnW, btnH);
+        vctx.strokeStyle = '#3dff5c';
+        vctx.lineWidth = 1.5;
+        vctx.strokeRect(sx + 0.5, by + 0.5, btnW - 1, btnH - 1);
+        vctx.font = `700 13px ${FONT_STACK}`;
+        vctx.fillStyle = hover ? '#000000' : '#3dff5c';
+        vctx.fillText('[ Enter ] Respawn in Start Room (-25% EXP)', vw * 0.5, by + btnH * 0.5);
+        this.uiHitBoxes.push({ id: 'death-respawn', x: sx, y: by, w: btnW, h: btnH });
+
+        vctx.font = `500 11px ${FONT_STACK}`;
+        vctx.fillStyle = '#9aa1b8';
+        vctx.fillText('Enter Respawn (keeps level, resets enemies) · R New Seed', vw * 0.5, by + btnH + 18);
+        vctx.restore();
+      }
+
+      stepFrame(rawDt) {
         const dt = clamp(rawDt, 0, 0.05);
         this.time += dt;
 
-        // Fixed timestep logic update (60 Hz)
         if (this.state === 'playing') {
           this.accumulator = Math.min(this.accumulator + dt, FIXED_DT * 4);
           const move = this.input.getMoveVector();
@@ -6876,36 +6723,40 @@
           this.syncExploredHud();
           this.syncCombatHud();
 
-          // Smooth camera lerp centered on player
           const alpha = 1 - Math.exp(-CAMERA_LERP_RATE * dt);
           this.camX += (this.player.x - this.camX) * alpha;
           this.camY += (this.player.y - this.camY) * alpha;
         } else if (this.state === 'title') {
-          // Gentle ambient camera drift around spawn on Title Screen
           this.camX = this.player.x + Math.sin(this.time * 0.45) * 3.5;
           this.camY = this.player.y + Math.cos(this.time * 0.35) * 2.2;
         }
 
-        if (this.state !== 'paused') {
-          const aimUi = this.updateAimUi();
-          this.renderer.render(
-            this.map, this.player, this.entities,
-            this.camX, this.camY, this.time,
-            this.debugOverview, this.debugEntities, this.state !== 'title', aimUi
-          );
+        const aimUi = this.updateAimUi();
+        this.renderer.render(
+          this.map, this.player, this.entities,
+          this.camX, this.camY, this.time,
+          this.debugOverview, this.debugEntities, this.state !== 'title', aimUi
+        );
 
-          this.fpsSamples++;
-          this.fpsAccumTime += rawDt > 0 ? Math.min(rawDt, 0.25) : FIXED_DT;
-          this.fpsFrameMsSum += this.renderer.lastFrameMs;
-          if (this.fpsAccumTime >= 0.25) {
-            this.displayFps = Math.round(this.fpsSamples / this.fpsAccumTime);
-            this.displayFrameMs = this.fpsFrameMsSum / this.fpsSamples;
-            this.fpsSamples = 0;
-            this.fpsAccumTime = 0;
-            this.fpsFrameMsSum = 0;
-            this.syncPerfHud(true);
-          }
+        this.fpsSamples++;
+        this.fpsAccumTime += rawDt > 0 ? Math.min(rawDt, 0.25) : FIXED_DT;
+        this.fpsFrameMsSum += this.renderer.lastFrameMs;
+        if (this.fpsAccumTime >= 0.25) {
+          this.displayFps = Math.round(this.fpsSamples / this.fpsAccumTime);
+          this.displayFrameMs = this.fpsFrameMsSum / this.fpsSamples;
+          this.fpsSamples = 0;
+          this.fpsAccumTime = 0;
+          this.fpsFrameMsSum = 0;
         }
+      }
+
+      loop(ts) {
+        if (this.crtManaged) return;
+        requestAnimationFrame((nextTs) => this.loop(nextTs));
+        if (!this.lastTs) this.lastTs = ts;
+        const rawDt = (ts - this.lastTs) / 1000;
+        this.lastTs = ts;
+        this.stepFrame(rawDt);
       }
     }
 
@@ -6970,5 +6821,6 @@
     }
   })();
   </script>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
