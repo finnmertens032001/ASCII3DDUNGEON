@@ -781,8 +781,8 @@
     const SPARK_MANA_COST = 10;
     const SPARK_COOLDOWN = 0.60;
     const SPARK_RADIUS = 0.28;
-    const PLAYER_WALL_PEEK_RADIUS_PX = 24;
-    const ENEMY_WALL_PEEK_RADIUS_PX = 18;
+    const PLAYER_WALL_PEEK_RADIUS_PX = 28;
+    const ENEMY_WALL_PEEK_RADIUS_PX = 22;
 
     const MAX_CAST_LIGHTS = 16;
     const SPELL_RAY_COUNT = 128;
@@ -5046,7 +5046,7 @@
            3, 11,  1,  9,
           15,  7, 13,  5,
         ];
-        const makeMask = (radiusPx, rimAlpha, coreAlpha) => {
+        const makeMask = (radiusPx, maxAlpha) => {
           const size = radiusPx * 2;
           const c = document.createElement('canvas');
           c.width = size;
@@ -5059,30 +5059,25 @@
               const dx = x + 0.5 - radiusPx;
               const dy = y + 0.5 - radiusPx;
               const t = Math.hypot(dx, dy) / radiusPx;
-              if (t > 1.0) continue;
-              const b = (bayer4[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
-              const cov = t < 0.46 ? 1.0 : (1.0 - (t - 0.46) / 0.54);
-              if (cov <= b) continue;
+              if (t >= 1.0) continue;
+              const s = t <= 0.22 ? 1.0 : (1.0 - (t - 0.22) / 0.78);
+              const smooth = s * s * (3.0 - 2.0 * s);
+              const b = (bayer4[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+              const grain = smooth > 0.04 && smooth < 0.96 ? Math.round(b * 16) : 0;
+              const a = clamp(Math.round(maxAlpha * smooth) + grain, 0, maxAlpha);
+              if (a <= 0) continue;
               const idx = (y * size + x) * 4;
-              const isRim = t >= 0.54 && ((x + y) & 1) === 0;
-              if (isRim) {
-                data[idx] = 36;
-                data[idx + 1] = 43;
-                data[idx + 2] = 60;
-                data[idx + 3] = rimAlpha;
-              } else {
-                data[idx] = 7;
-                data[idx + 1] = 9;
-                data[idx + 2] = 14;
-                data[idx + 3] = coreAlpha;
-              }
+              data[idx] = 0;
+              data[idx + 1] = 0;
+              data[idx + 2] = 0;
+              data[idx + 3] = a;
             }
           }
           mctx.putImageData(img, 0, 0);
           return c;
         };
-        this.playerPeekMask = makeMask(PLAYER_WALL_PEEK_RADIUS_PX, 215, 240);
-        this.enemyPeekMask = makeMask(ENEMY_WALL_PEEK_RADIUS_PX, 205, 226);
+        this.playerPeekMask = makeMask(PLAYER_WALL_PEEK_RADIUS_PX, 204);
+        this.enemyPeekMask = makeMask(ENEMY_WALL_PEEK_RADIUS_PX, 192);
       }
 
       bakeCrtOverlay() {
@@ -5876,21 +5871,13 @@
 
       drawSeeThroughEntities(vctx, map, player, entities, offsetX, offsetY, time, glowTier) {
         const eCount = this.seeThroughEnemyCount;
-        // Pass 1: Stamp all Bayer-dithered circular wall cutouts first so adjacent holes never clip glyphs
+        // Pass 1: Smoothly dim occluding ASCII walls around close enemies & player (zero state save/restore)
         if (this.enemyPeekMask && eCount > 0 && entities) {
           for (let k = 0; k < eCount; k++) {
             const e = entities.enemies[this.seeThroughEnemyIdx[k]];
-            const mode = this.seeThroughEnemyMode[k];
             const cx = Math.round(offsetX + e.x * CELL_W - ENEMY_WALL_PEEK_RADIUS_PX);
             const cy = Math.round(offsetY + e.y * CELL_H - ENEMY_WALL_PEEK_RADIUS_PX);
-            if (mode === 1) {
-              vctx.save();
-              vctx.globalAlpha = 0.86;
-              vctx.drawImage(this.enemyPeekMask, cx, cy);
-              vctx.restore();
-            } else {
-              vctx.drawImage(this.enemyPeekMask, cx, cy);
-            }
+            vctx.drawImage(this.enemyPeekMask, cx, cy);
           }
         }
         if (this.playerOccluded && this.playerPeekMask) {

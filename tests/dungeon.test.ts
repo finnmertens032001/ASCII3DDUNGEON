@@ -811,19 +811,20 @@ test('occluded player and spell-distance-close enemies behind walls are visible 
   const pSize = pMask.width;
   // Corner outside radius must be completely transparent
   assert.equal(pData[3], 0);
-  // Center pixel must be opaque dark core
+  // Center pixel softly dims occluding wall (~80%, leaving faint wall glyphs readable) with pure black RGB (no colored rim)
   const centerIdx = ((PLAYER_WALL_PEEK_RADIUS_PX * pSize) + PLAYER_WALL_PEEK_RADIUS_PX) * 4;
-  assert.ok(pData[centerIdx + 3] > 200);
-  // Outer ring (~75% radius) must contain a mix of opaque and transparent Bayer-dithered pixels
-  let ringOpaque = 0;
-  let ringTransparent = 0;
-  const ringR = Math.round(PLAYER_WALL_PEEK_RADIUS_PX * 0.78);
-  for (let x = PLAYER_WALL_PEEK_RADIUS_PX - 6; x <= PLAYER_WALL_PEEK_RADIUS_PX + 6; x++) {
-    const idx = ((PLAYER_WALL_PEEK_RADIUS_PX - ringR) * pSize + x) * 4;
-    if (pData[idx + 3] > 0) ringOpaque++;
-    else ringTransparent++;
-  }
-  assert.ok(ringOpaque > 0 && ringTransparent > 0, `Expected dithered mix on outer ring, got opaque=${ringOpaque}, clear=${ringTransparent}`);
+  assert.equal(pData[centerIdx], 0);
+  assert.equal(pData[centerIdx + 1], 0);
+  assert.equal(pData[centerIdx + 2], 0);
+  assert.ok(pData[centerIdx + 3] >= 190 && pData[centerIdx + 3] <= 215, `Expected smooth partial dimming at center, got ${pData[centerIdx + 3]}`);
+  // Mid-radius & outer-radius fade smoothly downward with pure black RGB (never bright rim dots)
+  const midR = Math.round(PLAYER_WALL_PEEK_RADIUS_PX * 0.62);
+  const outerR = Math.round(PLAYER_WALL_PEEK_RADIUS_PX * 0.85);
+  const midIdx = ((PLAYER_WALL_PEEK_RADIUS_PX - midR) * pSize + PLAYER_WALL_PEEK_RADIUS_PX) * 4;
+  const outerIdx = ((PLAYER_WALL_PEEK_RADIUS_PX - outerR) * pSize + PLAYER_WALL_PEEK_RADIUS_PX) * 4;
+  assert.equal(pData[midIdx] + pData[midIdx + 1] + pData[midIdx + 2], 0);
+  assert.ok(pData[midIdx + 3] > pData[outerIdx + 3], `Expected smooth radial fade (${pData[midIdx + 3]} > ${pData[outerIdx + 3]})`);
+  assert.ok(pData[midIdx + 3] < pData[centerIdx + 3], `Expected mid-radius dimmer than center (${pData[midIdx + 3]} < ${pData[centerIdx + 3]})`);
 
   // 2. Verify markOccludeWalls returns true when entity is north behind a tall wall, and false in open floor / south of wall
   const map = new DungeonMap(MAP_W, MAP_H, 48291);
