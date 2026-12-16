@@ -9,6 +9,14 @@
   <meta property="og:description" content="A top-down 2.5D ASCII roguelike test build rendered entirely with monospace glyphs, extruded walls, fog of war, and CRT effects." />
   <meta property="og:type" content="website" />
   <style>
+    @font-face {
+      font-family: "Px437 IBM VGA 8x16";
+      src: url("/assets/fonts/Px437_IBM_VGA_8x16.ttf") format("truetype");
+      font-weight: normal;
+      font-style: normal;
+      font-display: swap;
+    }
+
     :root {
       --bg-black: #000000;
       --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
@@ -262,7 +270,7 @@
       if (RESOLUTION_PRESETS.includes(raw.resolutionPreset)) s.resolutionPreset = raw.resolutionPreset;
       if (ASPECT_RATIOS.includes(raw.aspectRatio)) s.aspectRatio = raw.aspectRatio;
       if (typeof raw.integerScaling === 'boolean') s.integerScaling = raw.integerScaling;
-      if (typeof raw.crtEnabled === 'boolean') s.crtEnabled = raw.crtEnabled;
+      s.crtEnabled = true;
       if (typeof raw.chromaticEnabled === 'boolean') s.chromaticEnabled = raw.chromaticEnabled;
       if (GLOW_MODES.includes(raw.glowMode)) s.glowMode = raw.glowMode;
       if (typeof raw.showDamageNumbers === 'boolean') s.showDamageNumbers = raw.showDamageNumbers;
@@ -3903,6 +3911,7 @@
         this.onPointerMove = null;
         this.onRawMouseDown = null;
         this.onSeedEditKey = null;
+        this.onUiKey = null;
         this.boundTarget = null;
         this.bindEvents();
       }
@@ -3971,6 +3980,11 @@
             return;
           }
 
+          if (this.onUiKey && this.onUiKey(e)) {
+            e.preventDefault();
+            return;
+          }
+
           if (e.key === 'Escape') {
             e.preventDefault();
             if (this.onEscape) this.onEscape();
@@ -4024,12 +4038,6 @@
               e.preventDefault();
               return;
             }
-          }
-
-          if (state === 'title' && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            if (this.onStart) this.onStart();
-            return;
           }
 
           if (state === 'dead' && e.key === 'Enter') {
@@ -4316,22 +4324,6 @@
         this.seeThroughEnemyMode = new Uint8Array(MAX_ENEMIES); // 1 = behind wall out-of-LoS, 2 = visually behind tall 2.5D wall
         this.seeThroughEnemyCount = 0;
         this.playerOccluded = false;
-
-        // Cached bottom-left ASCII HUD bar canvas (redrawn only on stat/flash/size change)
-        this.hudCanvas = document.createElement('canvas');
-        this.hudCtx = this.hudCanvas.getContext('2d');
-        this.hudLastW = -1;
-        this.hudLastH = -1;
-        this.hudLastHp = -1;
-        this.hudLastMaxHp = -1;
-        this.hudLastMp = -1;
-        this.hudLastMaxMp = -1;
-        this.hudLastExp = -1;
-        this.hudLastExpNext = -1;
-        this.hudLastLv = -1;
-        this.hudLastHpFlash = -1;
-        this.hudLastMpFlash = -1;
-        this.hudLastExpFlash = -1;
 
         // Pre-allocated raycast tables for spell dynamic light & shadow clipping (zero per-frame allocs)
         this.spellRayCos = new Float32Array(SPELL_RAY_COUNT);
@@ -5225,10 +5217,7 @@
           vctx.drawImage(this.crtCanvas, 0, 0);
         }
 
-        // 7b. Bottom-left Virtual-Screen ASCII Bars (cached canvas, scales with all virtual resolutions)
-        if (showHud) {
-          this.drawBottomHud(vctx, player);
-        }
+        // 7b. (In-screen DOS HUD is drawn via onAfterVirtualDraw)
 
         // 7c. F4 Debug Minimap Overview (ignores fog of war)
         if (debugOverview) {
@@ -5394,98 +5383,6 @@
           }
           vctx.restore();
         }
-      }
-
-      drawBottomHud(vctx, player) {
-        const hpInt = player.hp <= 0 ? 0 : Math.ceil(player.hp);
-        const mpInt = Math.floor(player.mana);
-        const expInt = Math.floor(player.exp);
-        const hpFlash = player.hpFlashTimer > 0 ? player.hpFlashKind : 0;
-        const mpFlash = player.mpFlashTimer > 0 ? 1 : 0;
-        const expFlash = player.expFlashTimer > 0 ? 1 : 0;
-
-        const dirty =
-          this.hudLastW !== this.viewW ||
-          this.hudLastH !== this.viewH ||
-          this.hudLastHp !== hpInt ||
-          this.hudLastMaxHp !== player.maxHp ||
-          this.hudLastMp !== mpInt ||
-          this.hudLastMaxMp !== player.maxMana ||
-          this.hudLastExp !== expInt ||
-          this.hudLastExpNext !== player.expToNext ||
-          this.hudLastLv !== player.level ||
-          this.hudLastHpFlash !== hpFlash ||
-          this.hudLastMpFlash !== mpFlash ||
-          this.hudLastExpFlash !== expFlash;
-
-        if (dirty) {
-          this.hudLastW = this.viewW;
-          this.hudLastH = this.viewH;
-          this.hudLastHp = hpInt;
-          this.hudLastMaxHp = player.maxHp;
-          this.hudLastMp = mpInt;
-          this.hudLastMaxMp = player.maxMana;
-          this.hudLastExp = expInt;
-          this.hudLastExpNext = player.expToNext;
-          this.hudLastLv = player.level;
-          this.hudLastHpFlash = hpFlash;
-          this.hudLastMpFlash = mpFlash;
-          this.hudLastExpFlash = expFlash;
-
-          const fontPx = clamp(Math.round(this.viewH / 45), 10, 18);
-          const lineH = Math.round(fontPx * 1.42);
-          const padX = Math.round(fontPx * 0.72);
-          const padY = Math.round(fontPx * 0.55);
-
-          const makeBar = (val, max) => {
-            const total = 12;
-            const ratio = max > 0 ? clamp(val / max, 0, 1) : 0;
-            const filled = val > 0 ? Math.max(1, Math.round(ratio * total)) : 0;
-            return '[' + '#'.repeat(filled) + '-'.repeat(total - filled) + ']';
-          };
-
-          const line1 = `HP  ${makeBar(hpInt, player.maxHp)} ${hpInt}/${player.maxHp}`;
-          const line2 = `MP  ${makeBar(mpInt, player.maxMana)} ${mpInt}/${player.maxMana}`;
-          const line3 = `EXP ${makeBar(expInt, player.expToNext)} ${expInt}/${player.expToNext}  Lv ${player.level}`;
-
-          const hctx = this.hudCtx;
-          hctx.font = `700 ${fontPx}px ${FONT_STACK}`;
-          const maxLineW = Math.max(
-            hctx.measureText(line1).width,
-            hctx.measureText(line2).width,
-            hctx.measureText(line3).width
-          );
-          const cw = Math.ceil(maxLineW + padX * 2);
-          const ch = Math.ceil(lineH * 3 + padY * 2 - Math.round(fontPx * 0.25));
-
-          if (this.hudCanvas.width !== cw || this.hudCanvas.height !== ch) {
-            this.hudCanvas.width = cw;
-            this.hudCanvas.height = ch;
-          }
-
-          hctx.clearRect(0, 0, cw, ch);
-          hctx.fillStyle = 'rgba(5, 5, 9, 0.84)';
-          hctx.fillRect(0, 0, cw, ch);
-          hctx.strokeStyle = 'rgba(255, 154, 31, 0.42)';
-          hctx.lineWidth = 1;
-          hctx.strokeRect(0.5, 0.5, cw - 1, ch - 1);
-
-          hctx.font = `700 ${fontPx}px ${FONT_STACK}`;
-          hctx.textAlign = 'left';
-          hctx.textBaseline = 'top';
-
-          hctx.fillStyle = hpFlash === 1 ? '#ffffff' : hpFlash === 2 ? '#b8ffca' : '#ff4d5a';
-          hctx.fillText(line1, padX, padY);
-
-          hctx.fillStyle = mpFlash ? '#cbe7ff' : '#4da6ff';
-          hctx.fillText(line2, padX, padY + lineH);
-
-          hctx.fillStyle = expFlash ? '#d0ffda' : '#3dff5c';
-          hctx.fillText(line3, padX, padY + lineH * 2);
-        }
-
-        const margin = clamp(Math.round(this.viewH * 0.018), 8, 16);
-        vctx.drawImage(this.hudCanvas, margin, this.viewH - this.hudCanvas.height - margin);
       }
 
       renderEntityDebugOverlay(vctx, entities) {
@@ -5754,9 +5651,2402 @@
     }
 
     // =========================================================================
+    // 8. DOS TEXT-MODE UI (80x25 VGA SHELL, DIALOGS & SAVE MANAGER)
+    // =========================================================================
+    const DOS_COLORS = [
+      '#000000', // 0: black
+      '#0000AA', // 1: blue
+      '#00AA00', // 2: green
+      '#00AAAA', // 3: cyan
+      '#AA0000', // 4: red
+      '#AA00AA', // 5: magenta
+      '#AA5500', // 6: brown
+      '#AAAAAA', // 7: light gray
+      '#555555', // 8: dark gray
+      '#5555FF', // 9: bright blue
+      '#55FF55', // 10: bright green
+      '#55FFFF', // 11: bright cyan
+      '#FF5555', // 12: bright red
+      '#FF55FF', // 13: bright magenta
+      '#FFFF55', // 14: yellow
+      '#FFFFFF', // 15: white
+    ];
+
+    const VGA = {
+      BLACK: 0,
+      BLUE: 1,
+      GREEN: 2,
+      CYAN: 3,
+      RED: 4,
+      MAGENTA: 5,
+      BROWN: 6,
+      LIGHT_GRAY: 7,
+      DARK_GRAY: 8,
+      BRIGHT_BLUE: 9,
+      BRIGHT_GREEN: 10,
+      BRIGHT_CYAN: 11,
+      BRIGHT_RED: 12,
+      BRIGHT_MAGENTA: 13,
+      YELLOW: 14,
+      WHITE: 15,
+      TRANSPARENT: 255,
+    };
+
+    const DOS_MIN_COLS = 80;
+    const DOS_MIN_ROWS = 25;
+    const DOS_CELL_W = 8;
+    const DOS_CELL_H = 16;
+    const DOS_FONT_STACK = '"Px437 IBM VGA 8x16", "VT323", "Courier New", monospace';
+
+    const DOS_THEME = {
+      // Crypt stone stipple background (dark gray on black)
+      bgCh: '░',
+      bgAltCh: '▒',
+      bgFg: VGA.DARK_GRAY,
+      bgBg: VGA.BLACK,
+
+      // Row 0 title bar & bottom status bar
+      titleBarFg: VGA.BRIGHT_RED,
+      titleBarSubFg: VGA.BROWN,
+      titleBarBg: VGA.RED,
+      statusBarFg: VGA.LIGHT_GRAY,
+      statusBarKeyFg: VGA.YELLOW,
+      statusBarBg: VGA.DARK_GRAY,
+
+      // Gothic banner & animated torches
+      bannerFrameFg: VGA.RED,
+      bannerCornerFg: VGA.BROWN,
+      bannerMainFg: VGA.BRIGHT_RED,
+      bannerShadeFg: VGA.RED,
+      bannerAccentFg: VGA.BROWN,
+      bannerSubFg: VGA.DARK_GRAY,
+      torchFlameColors: [VGA.YELLOW, VGA.BRIGHT_RED, VGA.BROWN, VGA.YELLOW, VGA.RED],
+      torchCupFg: VGA.BROWN,
+      torchStandFg: VGA.DARK_GRAY,
+
+      // Menu & dialog panels
+      panelBg: VGA.BLACK,
+      borderFg: VGA.RED,
+      panelTitleFg: VGA.BROWN,
+      dialogTitleFg: VGA.YELLOW,
+      sectionTitleFg: VGA.BROWN,
+      shadowFg: VGA.DARK_GRAY,
+      shadowBg: VGA.DARK_GRAY,
+
+      // Text & items
+      textFg: VGA.LIGHT_GRAY,
+      mutedFg: VGA.DARK_GRAY,
+      hotkeyFg: VGA.BRIGHT_RED,
+      errorFg: VGA.BRIGHT_RED,
+      errorSelectedFg: VGA.YELLOW,
+
+      // Active / selected bars & buttons
+      selectedFg: VGA.BLACK,
+      selectedBg: VGA.RED,
+      selectedHotkeyFg: VGA.YELLOW,
+      selectedMarkerFg: VGA.BLACK,
+
+      buttonFg: VGA.LIGHT_GRAY,
+      buttonBg: VGA.DARK_GRAY,
+      buttonActiveFg: VGA.BLACK,
+      buttonActiveBg: VGA.RED,
+
+      fieldFg: VGA.LIGHT_GRAY,
+      fieldBg: VGA.DARK_GRAY,
+      fieldActiveFg: VGA.BLACK,
+      fieldActiveBg: VGA.RED,
+      caretFg: VGA.YELLOW,
+
+      // Wipe transition
+      wipeBg: VGA.BLACK,
+      wipeEdgeBg: VGA.RED,
+      wipeEdgeFg: VGA.DARK_GRAY,
+    };
+
+    const CP437_UNICODE_MAP = new Map([
+      ['\u263A', 1],   // ☺
+      ['\u2666', 4],   // ♦
+      ['\u25BA', 16],  // ►
+      ['\u2191', 24],  // ↑
+      ['\u2193', 25],  // ↓
+      ['\u2192', 26],  // →
+      ['\u2190', 27],  // ←
+      ['\u25B2', 30],  // ▲
+      ['\u25BC', 31],  // ▼
+      ['\u2591', 176], // ░
+      ['\u2592', 177], // ▒
+      ['\u2593', 178], // ▓
+      ['\u2502', 179], // │
+      ['\u2524', 180], // ┤
+      ['\u2563', 185], // ╣
+      ['\u2551', 186], // ║
+      ['\u2557', 187], // ╗
+      ['\u255D', 188], // ╝
+      ['\u2510', 191], // ┐
+      ['\u2514', 192], // └
+      ['\u2534', 193], // ┴
+      ['\u252C', 194], // ┬
+      ['\u251C', 195], // ├
+      ['\u2500', 196], // ─
+      ['\u253C', 197], // ┼
+      ['\u255A', 200], // ╚
+      ['\u2554', 201], // ╔
+      ['\u2569', 202], // ╩
+      ['\u2566', 203], // ╦
+      ['\u2560', 204], // ╠
+      ['\u2550', 205], // ═
+      ['\u256C', 206], // ╬
+      ['\u2588', 219], // █
+      ['\u2584', 220], // ▄
+      ['\u258C', 221], // ▌
+      ['\u2590', 222], // ▐
+      ['\u2580', 223], // ▀
+      ['\u00B7', 250], // ·
+    ]);
+
+    function charToCp437(ch) {
+      if (!ch) return 32;
+      const mapped = CP437_UNICODE_MAP.get(ch);
+      if (mapped !== undefined) return mapped;
+      const code = ch.charCodeAt(0);
+      if (code >= 0 && code <= 255) return code;
+      return 32;
+    }
+
+    function parseWindowsFon8x16(arrayBuffer) {
+      const view = new DataView(arrayBuffer);
+      const bytes = new Uint8Array(arrayBuffer);
+      if (bytes.length < 0x40) return null;
+      // Check MZ header
+      if (bytes[0] !== 0x4D || bytes[1] !== 0x5A) return null;
+      const neOffset = view.getUint32(0x3C, true);
+      if (neOffset + 0x28 >= bytes.length) return null;
+      if (bytes[neOffset] !== 0x4E || bytes[neOffset + 1] !== 0x45) return null;
+
+      const rsrcOffset = neOffset + view.getUint16(neOffset + 0x24, true);
+      if (rsrcOffset + 4 >= bytes.length) return null;
+      const alignShift = view.getUint16(rsrcOffset, true);
+      let pos = rsrcOffset + 2;
+
+      while (pos + 8 <= bytes.length) {
+        const typeId = view.getUint16(pos, true);
+        if (typeId === 0) break;
+        const count = view.getUint16(pos + 2, true);
+        pos += 8;
+        for (let i = 0; i < count; i++) {
+          if (pos + 12 > bytes.length) break;
+          const resOffset = view.getUint16(pos, true) << alignShift;
+          pos += 12;
+          if (typeId === 0x8008 && resOffset + 118 < bytes.length) {
+            const ver = view.getUint16(resOffset, true);
+            const pixHeight = view.getUint16(resOffset + 88, true);
+            const pixWidth = view.getUint16(resOffset + 86, true);
+            const firstChar = bytes[resOffset + 95];
+            const lastChar = bytes[resOffset + 96];
+            if ((ver === 0x0200 || ver === 0x0300) && pixWidth === 8 && pixHeight === 16) {
+              const entrySize = ver === 0x0300 ? 6 : 4;
+              const tableStart = resOffset + (ver === 0x0300 ? 148 : 118);
+              const glyphs = new Array(256);
+              for (let c = firstChar; c <= lastChar; c++) {
+                const eOff = tableStart + (c - firstChar) * entrySize;
+                if (eOff + entrySize > bytes.length) break;
+                const gRel = ver === 0x0300 ? view.getUint32(eOff + 2, true) : view.getUint16(eOff + 2, true);
+                const gAbs = resOffset + gRel;
+                if (gAbs + 16 <= bytes.length) {
+                  glyphs[c] = bytes.slice(gAbs, gAbs + 16);
+                }
+              }
+              return glyphs;
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    /**
+     * Dynamic VGA text-mode buffer (>= 80x25) scaled to fill 100% of the virtual canvas.
+     * Supports Px437 IBM VGA 8x16 (@font-face), Bm437_IBM_VGA_8x16.FON bitmap fallback,
+     * or crisp monospace fallback, blitted with nearest-neighbor scaling.
+     */
+    class DosScreen {
+      constructor(options = {}) {
+        this.transparentBg = Boolean(options.transparentBg);
+        this.minCols = Math.max(1, options.minCols || DOS_MIN_COLS);
+        this.minRows = Math.max(1, options.minRows || DOS_MIN_ROWS);
+        this.allowStretch = options.allowStretch !== undefined ? Boolean(options.allowStretch) : true;
+
+        this.cols = this.minCols;
+        this.rows = this.minRows;
+        this.cellW = DOS_CELL_W;
+        this.cellH = DOS_CELL_H;
+        this.scale = 1;
+        this.width = this.cols * this.cellW;
+        this.height = this.rows * this.cellH;
+        this.viewW = this.width;
+        this.viewH = this.height;
+
+        const defaultBg = this.transparentBg ? VGA.TRANSPARENT : VGA.BLACK;
+        const total = this.cols * this.rows;
+        this.chars = new Array(total).fill(' ');
+        this.fg = new Uint8Array(total).fill(VGA.LIGHT_GRAY);
+        this.bg = new Uint8Array(total).fill(defaultBg);
+
+        this.canvas = document.createElement('canvas');
+        this.canvas.width = this.width;
+        this.canvas.height = this.height;
+        this.ctx = this.canvas.getContext('2d', { alpha: this.transparentBg });
+        if (this.ctx) {
+          this.ctx.imageSmoothingEnabled = false;
+        }
+
+        this.fontReady = false;
+        this.fontMode = 'fallback'; // 'ttf' | 'fon' | 'fallback'
+        this.fonGlyphs = null;
+        this.fonGlyphCache = new Map();
+        this.lastBlit = {
+          dstX: 0,
+          dstY: 0,
+          dstW: this.width,
+          dstH: this.height,
+          scale: 1,
+          cellPxW: this.cellW,
+          cellPxH: this.cellH,
+          fullW: this.width,
+          fullH: this.height,
+        };
+      }
+
+      syncFontFrom(other) {
+        if (!other) return false;
+        let changed = false;
+        if (this.fontReady !== other.fontReady) {
+          this.fontReady = other.fontReady;
+          changed = true;
+        }
+        if (this.fontMode !== other.fontMode) {
+          this.fontMode = other.fontMode;
+          changed = true;
+        }
+        if (other.fonGlyphs && this.fonGlyphs !== other.fonGlyphs) {
+          this.fonGlyphs = other.fonGlyphs;
+          this.fonGlyphCache = other.fonGlyphCache;
+          changed = true;
+        }
+        return changed;
+      }
+
+      configureForViewport(vw, vh) {
+        const safeW = Math.max(1, Math.floor(vw));
+        const safeH = Math.max(1, Math.floor(vh));
+        this.viewW = safeW;
+        this.viewH = safeH;
+
+        let s = Math.floor(Math.min(safeW / (this.minCols * DOS_CELL_W), safeH / (this.minRows * DOS_CELL_H)));
+        let nextCols;
+        let nextRows;
+        let dstW;
+        let dstH;
+
+        if (s >= 1) {
+          while (s > 1 && (Math.floor(safeW / (DOS_CELL_W * s)) < this.minCols || Math.floor(safeH / (DOS_CELL_H * s)) < this.minRows)) {
+            s--;
+          }
+          nextCols = Math.max(this.minCols, Math.floor(safeW / (DOS_CELL_W * s)));
+          nextRows = Math.max(this.minRows, Math.floor(safeH / (DOS_CELL_H * s)));
+          dstW = nextCols * DOS_CELL_W * s;
+          dstH = nextRows * DOS_CELL_H * s;
+        } else if (!this.allowStretch) {
+          s = 1;
+          nextCols = Math.max(1, Math.floor(safeW / DOS_CELL_W));
+          nextRows = Math.max(1, Math.floor(safeH / DOS_CELL_H));
+          dstW = nextCols * DOS_CELL_W;
+          dstH = nextRows * DOS_CELL_H;
+        } else {
+          // Virtual sizes smaller than 640x400 (e.g., 640x360 in 16:9): keep 80x25 readable and stretch edge-to-edge
+          s = 1;
+          nextCols = Math.max(this.minCols, Math.floor(safeW / DOS_CELL_W));
+          nextRows = Math.max(this.minRows, Math.floor(safeH / DOS_CELL_H));
+          dstW = safeW;
+          dstH = safeH;
+        }
+
+        this.scale = s;
+        if (nextCols !== this.cols || nextRows !== this.rows) {
+          this.cols = nextCols;
+          this.rows = nextRows;
+          this.width = nextCols * this.cellW;
+          this.height = nextRows * this.cellH;
+          const total = nextCols * nextRows;
+          const defaultBg = this.transparentBg ? VGA.TRANSPARENT : VGA.BLACK;
+          this.chars = new Array(total).fill(' ');
+          this.fg = new Uint8Array(total).fill(VGA.LIGHT_GRAY);
+          this.bg = new Uint8Array(total).fill(defaultBg);
+          if (this.canvas) {
+            this.canvas.width = this.width;
+            this.canvas.height = this.height;
+          }
+          if (this.ctx) {
+            this.ctx.imageSmoothingEnabled = false;
+          }
+        }
+
+        this.lastBlit = {
+          dstX: 0,
+          dstY: 0,
+          dstW,
+          dstH,
+          scale: s,
+          cellPxW: dstW / this.cols,
+          cellPxH: dstH / this.rows,
+          fullW: safeW,
+          fullH: safeH,
+        };
+        return this.lastBlit;
+      }
+
+      async loadFont() {
+        try {
+          if (typeof document !== 'undefined' && document.fonts && typeof document.fonts.load === 'function') {
+            const loaded = await document.fonts.load('16px "Px437 IBM VGA 8x16"');
+            if (Array.isArray(loaded) && loaded.length > 0 && document.fonts.check('16px "Px437 IBM VGA 8x16"')) {
+              this.fontMode = 'ttf';
+              this.fontReady = true;
+              return 'ttf';
+            }
+          }
+        } catch {
+          // TTF unavailable; try .FON bitmap resource next
+        }
+
+        try {
+          if (typeof fetch === 'function') {
+            const resp = await fetch('/assets/fonts/Bm437_IBM_VGA_8x16.FON');
+            if (resp.ok) {
+              const buf = await resp.arrayBuffer();
+              const parsed = parseWindowsFon8x16(buf);
+              if (parsed) {
+                this.fonGlyphs = parsed;
+                this.fontMode = 'fon';
+                this.fontReady = true;
+                return 'fon';
+              }
+            }
+          }
+        } catch {
+          // Fallback to CSS monospace stack
+        }
+
+        this.fontMode = 'fallback';
+        this.fontReady = true;
+        return 'fallback';
+      }
+
+      clear(ch = ' ', fg = VGA.LIGHT_GRAY, bg = (this.transparentBg ? VGA.TRANSPARENT : VGA.BLACK)) {
+        const bgVal = bg === VGA.TRANSPARENT ? VGA.TRANSPARENT : (bg & 15);
+        this.chars.fill(ch);
+        this.fg.fill(fg & 15);
+        this.bg.fill(bgVal);
+      }
+
+      setCell(x, y, ch, fg, bg) {
+        const ix = x | 0;
+        const iy = y | 0;
+        if (ix < 0 || iy < 0 || ix >= this.cols || iy >= this.rows) return;
+        const idx = iy * this.cols + ix;
+        if (ch !== null && ch !== undefined) this.chars[idx] = ch;
+        if (fg !== null && fg !== undefined) this.fg[idx] = fg & 15;
+        if (bg !== null && bg !== undefined) {
+          this.bg[idx] = bg === VGA.TRANSPARENT ? VGA.TRANSPARENT : (bg & 15);
+        }
+      }
+
+      putText(x, y, text, fg, bg) {
+        const iy = y | 0;
+        if (iy < 0 || iy >= this.rows) return;
+        const str = String(text);
+        const startX = x | 0;
+        for (let i = 0; i < str.length; i++) {
+          const cx = startX + i;
+          if (cx < 0) continue;
+          if (cx >= this.cols) break;
+          this.setCell(cx, iy, str[i], fg, bg);
+        }
+      }
+
+      putTextCentered(y, text, fg, bg, minX = 0, maxX = this.cols - 1) {
+        const str = String(text);
+        const span = maxX - minX + 1;
+        const x = minX + Math.floor((span - str.length) * 0.5);
+        this.putText(x, y, str, fg, bg);
+      }
+
+      fillRect(x, y, w, h, ch = ' ', fg = VGA.LIGHT_GRAY, bg = VGA.BLACK) {
+        const x0 = Math.max(0, x | 0);
+        const y0 = Math.max(0, y | 0);
+        const x1 = Math.min(this.cols, (x | 0) + (w | 0));
+        const y1 = Math.min(this.rows, (y | 0) + (h | 0));
+        const fgVal = fg & 15;
+        const bgVal = bg === VGA.TRANSPARENT ? VGA.TRANSPARENT : (bg & 15);
+        for (let py = y0; py < y1; py++) {
+          const row = py * this.cols;
+          for (let px = x0; px < x1; px++) {
+            const idx = row + px;
+            if (ch !== null && ch !== undefined) this.chars[idx] = ch;
+            this.fg[idx] = fgVal;
+            this.bg[idx] = bgVal;
+          }
+        }
+      }
+
+      drawShadow(x, y, w, h) {
+        // Dark-gray drop shadow 2 columns right, 1 row down so it stays visible over black
+        const sFg = DOS_THEME.shadowFg;
+        const sBg = DOS_THEME.shadowBg;
+        this.fillRect(x + w, y + 1, 2, h, ' ', sFg, sBg);
+        this.fillRect(x + 2, y + h, w, 1, ' ', sFg, sBg);
+      }
+
+      drawBox(x, y, w, h, fg, bg, style = 'double', title = '', titleFg = DOS_THEME.panelTitleFg, withShadow = true) {
+        if (w < 2 || h < 2) return;
+        const tl = style === 'double' ? '╔' : '┌';
+        const tr = style === 'double' ? '╗' : '┐';
+        const bl = style === 'double' ? '╚' : '└';
+        const br = style === 'double' ? '╝' : '┘';
+        const hz = style === 'double' ? '═' : '─';
+        const vt = style === 'double' ? '║' : '│';
+
+        this.fillRect(x, y, w, h, ' ', fg, bg);
+        this.setCell(x, y, tl, fg, bg);
+        this.setCell(x + w - 1, y, tr, fg, bg);
+        this.setCell(x, y + h - 1, bl, fg, bg);
+        this.setCell(x + w - 1, y + h - 1, br, fg, bg);
+
+        for (let cx = x + 1; cx < x + w - 1; cx++) {
+          this.setCell(cx, y, hz, fg, bg);
+          this.setCell(cx, y + h - 1, hz, fg, bg);
+        }
+        for (let cy = y + 1; cy < y + h - 1; cy++) {
+          this.setCell(x, cy, vt, fg, bg);
+          this.setCell(x + w - 1, cy, vt, fg, bg);
+        }
+
+        if (title) {
+          const label = ` ${title} `;
+          const tx = x + Math.floor((w - label.length) * 0.5);
+          this.putText(tx, y, label, titleFg, bg);
+        }
+
+        if (withShadow) {
+          this.drawShadow(x, y, w, h);
+        }
+      }
+
+      drawSeparator(x, y, w, fg, bg, label = '', labelFg = DOS_THEME.sectionTitleFg, doubleBorder = true) {
+        if (w < 2) return;
+        this.setCell(x, y, doubleBorder ? '╠' : '├', fg, bg);
+        this.setCell(x + w - 1, y, doubleBorder ? '╣' : '┤', fg, bg);
+        for (let cx = x + 1; cx < x + w - 1; cx++) {
+          this.setCell(cx, y, '─', fg, bg);
+        }
+        if (label) {
+          this.putText(x + 2, y, ` ${label} `, labelFg, bg);
+        }
+      }
+
+      getFonGlyphCanvas(cp437Code, fgIdx) {
+        const key = (cp437Code << 4) | fgIdx;
+        const existing = this.fonGlyphCache.get(key);
+        if (existing) return existing;
+
+        const bitmap = this.fonGlyphs ? this.fonGlyphs[cp437Code] : null;
+        if (!bitmap) return null;
+
+        const c = document.createElement('canvas');
+        c.width = DOS_CELL_W;
+        c.height = DOS_CELL_H;
+        const gctx = c.getContext('2d');
+        const img = gctx.createImageData(DOS_CELL_W, DOS_CELL_H);
+        const hex = DOS_COLORS[fgIdx];
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+
+        for (let row = 0; row < DOS_CELL_H; row++) {
+          const bits = bitmap[row];
+          for (let col = 0; col < DOS_CELL_W; col++) {
+            if (bits & (128 >> col)) {
+              const p = (row * DOS_CELL_W + col) * 4;
+              img.data[p] = r;
+              img.data[p + 1] = g;
+              img.data[p + 2] = b;
+              img.data[p + 3] = 255;
+            }
+          }
+        }
+        gctx.putImageData(img, 0, 0);
+        this.fonGlyphCache.set(key, c);
+        return c;
+      }
+
+      render() {
+        const ctx = this.ctx;
+        if (!ctx) return;
+        ctx.imageSmoothingEnabled = false;
+        if (this.transparentBg && typeof ctx.clearRect === 'function') {
+          ctx.clearRect(0, 0, this.width, this.height);
+        }
+        ctx.font = `16px ${DOS_FONT_STACK}`;
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+
+        for (let row = 0; row < this.rows; row++) {
+          const py = row * this.cellH;
+          const rowBase = row * this.cols;
+          for (let col = 0; col < this.cols; col++) {
+            const idx = rowBase + col;
+            const px = col * this.cellW;
+            const bgIdx = this.bg[idx];
+            const fgIdx = this.fg[idx];
+            const ch = this.chars[idx];
+
+            if (bgIdx !== VGA.TRANSPARENT) {
+              ctx.fillStyle = DOS_COLORS[bgIdx];
+              ctx.fillRect(px, py, this.cellW, this.cellH);
+            }
+
+            if (ch === ' ') continue;
+
+            if (this.fontMode === 'fon' && this.fonGlyphs) {
+              const cp = charToCp437(ch);
+              const glyph = this.getFonGlyphCanvas(cp, fgIdx);
+              if (glyph) {
+                ctx.drawImage(glyph, px, py);
+                continue;
+              }
+            }
+
+            ctx.fillStyle = DOS_COLORS[fgIdx];
+            if (this.fontMode === 'ttf') {
+              ctx.fillText(ch, px, py);
+            } else {
+              // Clip fallback glyph strictly inside the 8x16 cell so borders stay aligned
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(px, py, this.cellW, this.cellH);
+              ctx.clip();
+              ctx.fillText(ch, px, py);
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      computeBlitRect(vw, vh) {
+        return this.configureForViewport(vw, vh);
+      }
+
+      blitTo(vctx, vw, vh, skipRender = false) {
+        const b = this.configureForViewport(vw, vh);
+        if (!skipRender) {
+          this.render();
+        }
+        vctx.save();
+        vctx.imageSmoothingEnabled = false;
+        vctx.drawImage(
+          this.canvas,
+          0,
+          0,
+          this.width,
+          this.height,
+          Math.round(b.dstX),
+          Math.round(b.dstY),
+          Math.round(b.dstW),
+          Math.round(b.dstH)
+        );
+        if (this.transparentBg) {
+          vctx.restore();
+          return b;
+        }
+
+        // Fill any leftover pixels on the right/bottom with matching edge bg/stipple (no black bars)
+        const remW = vw - b.dstW;
+        const remH = vh - b.dstH;
+        const cellH = b.cellPxH;
+        const cellW = b.cellPxW;
+        const step = Math.max(1, b.scale);
+
+        if (remW > 0) {
+          for (let r = 0; r < this.rows; r++) {
+            const idx = r * this.cols + (this.cols - 1);
+            const ry = Math.floor(r * cellH);
+            const rh = Math.ceil((r + 1) * cellH) - ry;
+            vctx.fillStyle = DOS_COLORS[this.bg[idx]];
+            vctx.fillRect(b.dstW, ry, remW, rh);
+            if (this.chars[idx] === '░' || this.chars[idx] === '▒') {
+              vctx.fillStyle = DOS_COLORS[this.fg[idx]];
+              for (let py = 0; py < rh; py += step * 2) {
+                const rowShift = ((py / step) & 2) ? step * 2 : 0;
+                for (let px = rowShift; px < remW; px += step * 4) {
+                  vctx.fillRect(b.dstW + px, ry + py, Math.min(step, remW - px), Math.min(step, rh - py));
+                }
+              }
+            }
+          }
+        }
+
+        if (remH > 0) {
+          const lastRowBase = (this.rows - 1) * this.cols;
+          for (let c = 0; c < this.cols; c++) {
+            const idx = lastRowBase + c;
+            const cx = Math.floor(c * cellW);
+            const cw = Math.ceil((c + 1) * cellW) - cx;
+            vctx.fillStyle = DOS_COLORS[this.bg[idx]];
+            vctx.fillRect(cx, b.dstH, cw, remH);
+            if (this.chars[idx] === '░' || this.chars[idx] === '▒') {
+              vctx.fillStyle = DOS_COLORS[this.fg[idx]];
+              for (let py = 0; py < remH; py += step * 2) {
+                const rowShift = ((py / step) & 2) ? step * 2 : 0;
+                for (let px = rowShift; px < cw; px += step * 4) {
+                  vctx.fillRect(cx + px, b.dstH + py, Math.min(step, cw - px), Math.min(step, remH - py));
+                }
+              }
+            }
+          }
+          if (remW > 0) {
+            const cornerIdx = this.rows * this.cols - 1;
+            vctx.fillStyle = DOS_COLORS[this.bg[cornerIdx]];
+            vctx.fillRect(b.dstW, b.dstH, remW, remH);
+          }
+        }
+
+        vctx.restore();
+        return b;
+      }
+
+      cellRectToVirtual(cx, cy, cw, ch) {
+        const b = this.lastBlit;
+        const sx = b.dstW / this.width;
+        const sy = b.dstH / this.height;
+        return {
+          x: b.dstX + cx * this.cellW * sx,
+          y: b.dstY + cy * this.cellH * sy,
+          w: cw * this.cellW * sx,
+          h: ch * this.cellH * sy,
+        };
+      }
+    }
+
+    /**
+     * Save system for 3 persistent save slots in localStorage ('crypt25d_saves_v1').
+     * Compresses fog-of-war explored array using RLE + base64 and validates corrupt payloads.
+     */
+    const SAVES_STORAGE_KEY = 'crypt25d_saves_v1';
+    const SAVE_SLOT_COUNT = 3;
+    const SAVE_VERSION = 1;
+
+    const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+    function bytesToBase64(bytes) {
+      if (typeof btoa === 'function') {
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) {
+          bin += String.fromCharCode(bytes[i]);
+        }
+        return btoa(bin);
+      }
+      let out = '';
+      for (let i = 0; i < bytes.length; i += 3) {
+        const b0 = bytes[i];
+        const has1 = i + 1 < bytes.length;
+        const has2 = i + 2 < bytes.length;
+        const b1 = has1 ? bytes[i + 1] : 0;
+        const b2 = has2 ? bytes[i + 2] : 0;
+        const n = (b0 << 16) | (b1 << 8) | b2;
+        out += B64_CHARS[(n >> 18) & 63];
+        out += B64_CHARS[(n >> 12) & 63];
+        out += has1 ? B64_CHARS[(n >> 6) & 63] : '=';
+        out += has2 ? B64_CHARS[n & 63] : '=';
+      }
+      return out;
+    }
+
+    function base64ToBytes(str) {
+      if (typeof str !== 'string' || str.length === 0) {
+        throw new Error('Empty base64 string');
+      }
+      if (typeof atob === 'function') {
+        const bin = atob(str);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          out[i] = bin.charCodeAt(i);
+        }
+        return out;
+      }
+      const clean = str.replace(/\s+/g, '');
+      if (clean.length % 4 !== 0) throw new Error('Invalid base64 length');
+      const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+      const outLen = (clean.length * 3) / 4 - pad;
+      const out = new Uint8Array(outLen);
+      let pos = 0;
+      for (let i = 0; i < clean.length; i += 4) {
+        const c0 = B64_CHARS.indexOf(clean[i]);
+        const c1 = B64_CHARS.indexOf(clean[i + 1]);
+        const c2 = clean[i + 2] === '=' ? 0 : B64_CHARS.indexOf(clean[i + 2]);
+        const c3 = clean[i + 3] === '=' ? 0 : B64_CHARS.indexOf(clean[i + 3]);
+        if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) throw new Error('Invalid base64 character');
+        const n = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+        if (pos < outLen) out[pos++] = (n >> 16) & 255;
+        if (pos < outLen) out[pos++] = (n >> 8) & 255;
+        if (pos < outLen) out[pos++] = n & 255;
+      }
+      return out;
+    }
+
+    class SaveManager {
+      static encodeFogRle(explored) {
+        if (!explored || typeof explored.length !== 'number') {
+          throw new Error('Invalid explored array');
+        }
+        const packets = [];
+        let i = 0;
+        const n = explored.length;
+        while (i < n) {
+          const val = explored[i] ? 1 : 0;
+          let run = 1;
+          while (i + run < n && run < 127 && ((explored[i + run] ? 1 : 0) === val)) {
+            run++;
+          }
+          packets.push((val << 7) | run);
+          i += run;
+        }
+        return bytesToBase64(new Uint8Array(packets));
+      }
+
+      static decodeFogRle(encoded, expectedLen = MAP_W * MAP_H) {
+        const packets = base64ToBytes(encoded);
+        const out = new Uint8Array(expectedLen);
+        let pos = 0;
+        for (let i = 0; i < packets.length; i++) {
+          const pkt = packets[i];
+          const val = (pkt >> 7) & 1;
+          const run = pkt & 0x7f;
+          if (run <= 0 || pos + run > expectedLen) {
+            throw new Error('Corrupt fog RLE length');
+          }
+          if (val) {
+            out.fill(1, pos, pos + run);
+          }
+          pos += run;
+        }
+        if (pos !== expectedLen) {
+          throw new Error('Truncated fog RLE data');
+        }
+        return out;
+      }
+
+      static serializeRun(map, player, floor = 1) {
+        if (!map || !player) throw new Error('Missing map or player');
+        return {
+          version: SAVE_VERSION,
+          timestamp: Date.now(),
+          floor: Math.max(1, Math.floor(floor)),
+          seed: map.seed >>> 0,
+          player: {
+            x: Number(player.x),
+            y: Number(player.y),
+            level: Math.max(1, Math.floor(player.level)),
+            hp: Number(player.hp),
+            maxHp: Number(player.maxHp),
+            mana: Number(player.mana),
+            maxMana: Number(player.maxMana),
+            exp: Number(player.exp),
+            expToNext: Number(player.expToNext || Player.calcExpToNext(player.level)),
+            kills: Math.max(0, Math.floor(player.kills)),
+            activeSpellId: clamp(Math.floor(player.activeSpellId || 0), 0, SPELL_TYPE_LIST.length - 1),
+          },
+          explored: SaveManager.encodeFogRle(map.explored),
+        };
+      }
+
+      static deserializeRun(raw, expectedMapLen = MAP_W * MAP_H) {
+        if (!raw || typeof raw !== 'object') throw new Error('Invalid save record');
+        if (raw.version !== SAVE_VERSION) throw new Error('Unsupported save version');
+        if (!Number.isFinite(raw.seed) || (raw.seed >>> 0) === 0) throw new Error('Invalid seed');
+        if (!Number.isFinite(raw.timestamp) || raw.timestamp < 0) throw new Error('Invalid timestamp');
+        const floor = Number.isFinite(raw.floor) ? Math.max(1, Math.floor(raw.floor)) : 1;
+
+        const p = raw.player;
+        if (!p || typeof p !== 'object') throw new Error('Missing player data');
+        const reqNums = ['x', 'y', 'level', 'hp', 'maxHp', 'mana', 'maxMana', 'exp', 'kills'];
+        for (const k of reqNums) {
+          if (!Number.isFinite(p[k])) throw new Error(`Invalid player.${k}`);
+        }
+        if (p.level < 1 || p.maxHp < 1 || p.hp <= 0 || p.maxMana < 1 || p.mana < 0 || p.exp < 0 || p.kills < 0) {
+          throw new Error('Out-of-range player stats');
+        }
+
+        const explored = SaveManager.decodeFogRle(raw.explored, expectedMapLen);
+        const level = Math.floor(p.level);
+        const expToNext = Number.isFinite(p.expToNext) && p.expToNext >= 1
+          ? Math.floor(p.expToNext)
+          : Player.calcExpToNext(level);
+
+        return {
+          version: SAVE_VERSION,
+          timestamp: raw.timestamp,
+          floor,
+          seed: raw.seed >>> 0,
+          player: {
+            x: p.x,
+            y: p.y,
+            level,
+            hp: Math.min(p.hp, p.maxHp),
+            maxHp: p.maxHp,
+            mana: Math.min(p.mana, p.maxMana),
+            maxMana: p.maxMana,
+            exp: p.exp,
+            expToNext,
+            kills: Math.floor(p.kills),
+            activeSpellId: clamp(Math.floor(p.activeSpellId || 0), 0, SPELL_TYPE_LIST.length - 1),
+          },
+          explored,
+        };
+      }
+
+      static formatTimestamp(ts) {
+        const d = new Date(ts);
+        if (Number.isNaN(d.getTime())) return '---- -- -- --:--';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      static readRawSlots(storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+        const empty = [null, null, null];
+        if (!storage) return { slots: empty, corruptRoot: false };
+        try {
+          const text = storage.getItem(SAVES_STORAGE_KEY);
+          if (!text) return { slots: empty, corruptRoot: false };
+          const parsed = JSON.parse(text);
+          const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.slots) ? parsed.slots : null);
+          if (!arr) return { slots: empty, corruptRoot: true };
+          const out = [null, null, null];
+          for (let i = 0; i < SAVE_SLOT_COUNT; i++) {
+            out[i] = arr[i] ?? null;
+          }
+          return { slots: out, corruptRoot: false };
+        } catch {
+          return { slots: empty, corruptRoot: true };
+        }
+      }
+
+      static writeRawSlots(slots, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+        if (!storage) return false;
+        try {
+          const payload = { version: SAVE_VERSION, slots: slots.slice(0, SAVE_SLOT_COUNT) };
+          storage.setItem(SAVES_STORAGE_KEY, JSON.stringify(payload));
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      static listSlots(expectedMapLen = MAP_W * MAP_H, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+        const { slots, corruptRoot } = SaveManager.readRawSlots(storage);
+        return slots.map((raw, index) => {
+          if (corruptRoot) {
+            return { index, status: 'corrupt', data: null };
+          }
+          if (raw === null || raw === undefined) {
+            return { index, status: 'empty', data: null };
+          }
+          try {
+            const data = SaveManager.deserializeRun(raw, expectedMapLen);
+            return { index, status: 'valid', data };
+          } catch {
+            return { index, status: 'corrupt', data: null };
+          }
+        });
+      }
+
+      static hasAnySave(expectedMapLen = MAP_W * MAP_H, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+        const list = SaveManager.listSlots(expectedMapLen, storage);
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].status === 'valid') return true;
+        }
+        return false;
+      }
+
+      static saveSlot(slotIndex, map, player, floor = 1, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+        if (slotIndex < 0 || slotIndex >= SAVE_SLOT_COUNT) return false;
+        const { slots } = SaveManager.readRawSlots(storage);
+        const record = SaveManager.serializeRun(map, player, floor);
+        slots[slotIndex] = record;
+        return SaveManager.writeRawSlots(slots, storage);
+      }
+
+      static loadSlot(slotIndex, expectedMapLen = MAP_W * MAP_H, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+        if (slotIndex < 0 || slotIndex >= SAVE_SLOT_COUNT) return { ok: false, error: 'empty' };
+        const { slots, corruptRoot } = SaveManager.readRawSlots(storage);
+        if (corruptRoot) return { ok: false, error: 'corrupt' };
+        const raw = slots[slotIndex];
+        if (!raw) return { ok: false, error: 'empty' };
+        try {
+          const data = SaveManager.deserializeRun(raw, expectedMapLen);
+          return { ok: true, data };
+        } catch {
+          return { ok: false, error: 'corrupt' };
+        }
+      }
+
+      static deleteSlot(slotIndex, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+        if (slotIndex < 0 || slotIndex >= SAVE_SLOT_COUNT) return false;
+        const { slots } = SaveManager.readRawSlots(storage);
+        slots[slotIndex] = null;
+        return SaveManager.writeRawSlots(slots, storage);
+      }
+    }
+
+    /**
+     * Reusable MS-DOS modal dialog primitives rendered on DosScreen.
+     */
+    class DosDialog {
+      constructor(config) {
+        this.kind = config.kind; // 'confirm' | 'alert' | 'help' | 'slots' | 'options' | 'seed'
+        this.title = config.title || '';
+        this.statusHint = config.statusHint || '↑↓ Choose │ Enter Select │ Esc Cancel';
+        this.onClose = config.onClose || null;
+        this.focusIdx = config.focusIdx || 0;
+        this.data = config;
+      }
+
+      centerBounds(screen, wantW, wantH) {
+        const w = Math.min(wantW, Math.max(20, screen.cols - 4));
+        const h = Math.min(wantH, Math.max(7, screen.rows - 2));
+        const x = clamp(Math.floor((screen.cols - w) * 0.5), 2, Math.max(2, screen.cols - w - 2));
+        const y = clamp(Math.floor((screen.rows - h) * 0.5), 1, Math.max(1, screen.rows - h - 1));
+        return { x, y, w, h };
+      }
+
+      draw(screen, uiHitBoxes, hoveredUiId, app) {
+        if (this.kind === 'confirm' || this.kind === 'alert') {
+          this.drawConfirmOrAlert(screen, uiHitBoxes, hoveredUiId);
+        } else if (this.kind === 'help') {
+          this.drawHelp(screen, uiHitBoxes, hoveredUiId);
+        } else if (this.kind === 'seed') {
+          this.drawSeedDialog(screen, uiHitBoxes, hoveredUiId, app.time);
+        } else if (this.kind === 'slots') {
+          this.drawSlotsDialog(screen, uiHitBoxes, hoveredUiId);
+        } else if (this.kind === 'options') {
+          this.drawOptionsDialog(screen, uiHitBoxes, hoveredUiId, app);
+        } else if (this.kind === 'status') {
+          this.drawStatusDialog(screen, uiHitBoxes, hoveredUiId, app);
+        } else if (this.kind === 'journal') {
+          this.drawJournalDialog(screen, uiHitBoxes, hoveredUiId);
+        }
+      }
+
+      drawButton(screen, uiHitBoxes, hoveredUiId, x, y, label, focused, actionId, meta) {
+        const text = `[ ${label} ]`;
+        const hitKey = meta !== undefined ? `${actionId}:${meta}` : actionId;
+        const active = focused || hoveredUiId === hitKey;
+        const fg = active ? DOS_THEME.buttonActiveFg : DOS_THEME.buttonFg;
+        const bg = active ? DOS_THEME.buttonActiveBg : DOS_THEME.buttonBg;
+        screen.putText(x, y, text, fg, bg);
+        const r = screen.cellRectToVirtual(x, y, text.length, 1);
+        uiHitBoxes.push({ id: actionId, meta, x: r.x, y: r.y, w: r.w, h: r.h });
+        return text.length;
+      }
+
+      drawConfirmOrAlert(screen, uiHitBoxes, hoveredUiId) {
+        const lines = this.data.lines || [this.data.message || ''];
+        const buttons = this.kind === 'alert' ? ['OK'] : (this.data.buttons || ['Yes', 'No']);
+        const hasSeed = Boolean(this.data.allowSeed);
+        const contentW = Math.max(28, ...lines.map((l) => l.length + 4), this.title.length + 6);
+        const wantW = Math.min(68, contentW);
+        const wantH = lines.length + (hasSeed ? 7 : 5);
+        const { x, y, w, h } = this.centerBounds(screen, wantW, wantH);
+
+        screen.drawBox(x, y, w, h, DOS_THEME.borderFg, DOS_THEME.panelBg, 'double', this.title, DOS_THEME.dialogTitleFg, true);
+        for (let i = 0; i < lines.length; i++) {
+          screen.putTextCentered(y + 2 + i, lines[i], DOS_THEME.textFg, DOS_THEME.panelBg, x + 1, x + w - 2);
+        }
+
+        if (hasSeed) {
+          const sy = y + 2 + lines.length + 1;
+          const seedFocused = this.focusIdx === 0;
+          const seedVal = (this.data.seedStr || '').padEnd(10, ' ').slice(0, 10);
+          screen.putText(x + 4, sy, 'Seed:', seedFocused ? DOS_THEME.dialogTitleFg : DOS_THEME.textFg, DOS_THEME.panelBg);
+          const fieldX = x + 10;
+          screen.putText(
+            fieldX,
+            sy,
+            `[ ${seedVal} ]`,
+            seedFocused ? DOS_THEME.fieldActiveFg : DOS_THEME.fieldFg,
+            seedFocused ? DOS_THEME.fieldActiveBg : DOS_THEME.fieldBg
+          );
+          if (seedFocused) {
+            const caretPos = Math.min(9, (this.data.seedStr || '').length);
+            screen.setCell(fieldX + 2 + caretPos, sy, '_', DOS_THEME.caretFg, DOS_THEME.fieldActiveBg);
+          }
+          const r = screen.cellRectToVirtual(fieldX, sy, 14, 1);
+          uiHitBoxes.push({ id: 'dos-dlg-seed', x: r.x, y: r.y, w: r.w, h: r.h });
+        }
+
+        const btnY = y + h - 2;
+        const btnBaseIdx = hasSeed ? 1 : 0;
+        const totalBtnW = buttons.reduce((acc, b) => acc + b.length + 4, 0) + (buttons.length - 1) * 3;
+        let bx = x + Math.floor((w - totalBtnW) * 0.5);
+        for (let i = 0; i < buttons.length; i++) {
+          const bw = this.drawButton(
+            screen,
+            uiHitBoxes,
+            hoveredUiId,
+            bx,
+            btnY,
+            buttons[i],
+            this.focusIdx === btnBaseIdx + i,
+            'dos-dlg-btn',
+            i
+          );
+          bx += bw + 3;
+        }
+      }
+
+      drawHelp(screen, uiHitBoxes, hoveredUiId) {
+        const { x, y, w, h } = this.centerBounds(screen, 54, 15);
+        screen.drawBox(x, y, w, h, DOS_THEME.borderFg, DOS_THEME.panelBg, 'double', 'Help - Controls', DOS_THEME.dialogTitleFg, true);
+
+        const rows = [
+          ['W A S D / Arrows', 'Move character'],
+          ['Left Click / Space', 'Knife melee slash'],
+          ['Right Click / Q', 'Cast active spell'],
+          ['1  2  3  4', 'Select Spark / Fire / Frost / Poison'],
+          ['Esc', 'Open pause / settings menu'],
+          ['R', 'Generate new dungeon seed'],
+          ['F3 / F4', 'Toggle FPS / Debug minimap'],
+          ['F10', 'Toggle CRT hardware OSD menu'],
+        ];
+        for (let i = 0; i < rows.length; i++) {
+          screen.putText(x + 3, y + 2 + i, rows[i][0], DOS_THEME.hotkeyFg, DOS_THEME.panelBg);
+          screen.putText(x + 22, y + 2 + i, rows[i][1], DOS_THEME.textFg, DOS_THEME.panelBg);
+        }
+        screen.drawSeparator(x, y + 11, w, DOS_THEME.borderFg, DOS_THEME.panelBg, '', DOS_THEME.sectionTitleFg, true);
+        this.drawButton(screen, uiHitBoxes, hoveredUiId, x + Math.floor((w - 6) * 0.5), y + 12, 'OK', true, 'dos-dlg-btn', 0);
+      }
+
+      drawSeedDialog(screen, uiHitBoxes, hoveredUiId, time) {
+        const { x, y, w, h } = this.centerBounds(screen, 44, 9);
+        screen.drawBox(x, y, w, h, DOS_THEME.borderFg, DOS_THEME.panelBg, 'double', 'New Game - Seed', DOS_THEME.dialogTitleFg, true);
+        screen.putText(x + 3, y + 2, 'Leave blank for a random dungeon seed:', DOS_THEME.mutedFg, DOS_THEME.panelBg);
+
+        const fieldFocused = this.focusIdx === 0;
+        const seedStr = this.data.seedStr || '';
+        const padded = seedStr.padEnd(12, ' ').slice(0, 12);
+        screen.putText(x + 4, y + 4, 'Seed:', fieldFocused ? DOS_THEME.dialogTitleFg : DOS_THEME.textFg, DOS_THEME.panelBg);
+        const fx = x + 10;
+        screen.putText(
+          fx,
+          y + 4,
+          `[ ${padded} ]`,
+          fieldFocused ? DOS_THEME.fieldActiveFg : DOS_THEME.fieldFg,
+          fieldFocused ? DOS_THEME.fieldActiveBg : DOS_THEME.fieldBg
+        );
+        if (fieldFocused && Math.floor(time * 2) % 2 === 0) {
+          const caretCol = Math.min(11, seedStr.length);
+          screen.setCell(fx + 2 + caretCol, y + 4, '_', DOS_THEME.caretFg, DOS_THEME.fieldActiveBg);
+        }
+        const fr = screen.cellRectToVirtual(fx, y + 4, 16, 1);
+        uiHitBoxes.push({ id: 'dos-dlg-seed', x: fr.x, y: fr.y, w: fr.w, h: fr.h });
+
+        const btnY = y + 6;
+        let bx = x + 10;
+        bx += this.drawButton(screen, uiHitBoxes, hoveredUiId, bx, btnY, 'Start', this.focusIdx === 1, 'dos-dlg-btn', 0) + 4;
+        this.drawButton(screen, uiHitBoxes, hoveredUiId, bx, btnY, 'Cancel', this.focusIdx === 2, 'dos-dlg-btn', 1);
+      }
+
+      drawSlotsDialog(screen, uiHitBoxes, hoveredUiId) {
+        const mode = this.data.mode; // 'load' | 'save'
+        const slots = this.data.slots || [];
+        const { x, y, w, h } = this.centerBounds(screen, 62, 11);
+        const title = mode === 'save' ? 'Save Game' : 'Load Save';
+        screen.drawBox(x, y, w, h, DOS_THEME.borderFg, DOS_THEME.panelBg, 'double', title, DOS_THEME.dialogTitleFg, true);
+        screen.putText(x + 3, y + 2, mode === 'save' ? 'Select a slot to save current run:' : 'Select a saved game slot:', DOS_THEME.mutedFg, DOS_THEME.panelBg);
+
+        for (let i = 0; i < SAVE_SLOT_COUNT; i++) {
+          const ry = y + 4 + i;
+          const slot = slots[i] || { index: i, status: 'empty', data: null };
+          const sel = this.focusIdx === i;
+          const hov = hoveredUiId === `dos-slot:${i}`;
+          const active = sel || hov;
+          const bg = active ? DOS_THEME.selectedBg : DOS_THEME.panelBg;
+          const fg = active ? DOS_THEME.selectedFg : DOS_THEME.textFg;
+
+          let text = `${i + 1}  -- EMPTY --`;
+          let textFg = active ? DOS_THEME.selectedFg : DOS_THEME.mutedFg;
+          if (slot.status === 'valid' && slot.data) {
+            const d = slot.data;
+            const fl = `Floor ${d.floor}`;
+            const lv = `Lv ${d.player.level}`.padEnd(5, ' ');
+            const kl = `Kills ${d.player.kills}`.padEnd(9, ' ');
+            const ts = SaveManager.formatTimestamp(d.timestamp);
+            text = `${i + 1}  ${fl}  ${lv}  ${kl}  ${ts}`;
+            textFg = fg;
+          } else if (slot.status === 'corrupt') {
+            text = `${i + 1}  -- CORRUPT DATA --`;
+            textFg = active ? DOS_THEME.errorSelectedFg : DOS_THEME.errorFg;
+          }
+
+          screen.fillRect(x + 2, ry, w - 4, 1, ' ', textFg, bg);
+          screen.putText(x + 3, ry, (sel ? '► ' : '  ') + text, textFg, bg);
+          const r = screen.cellRectToVirtual(x + 2, ry, w - 4, 1);
+          uiHitBoxes.push({ id: 'dos-slot', meta: i, x: r.x, y: r.y, w: r.w, h: r.h });
+        }
+
+        screen.drawSeparator(x, y + 7, w, DOS_THEME.borderFg, DOS_THEME.panelBg, '', DOS_THEME.sectionTitleFg, true);
+        const btnY = y + 8;
+        const primaryLabel = mode === 'save' ? 'Save' : 'Load';
+        let bx = x + 13;
+        bx += this.drawButton(screen, uiHitBoxes, hoveredUiId, bx, btnY, primaryLabel, this.focusIdx === 3, 'dos-dlg-btn', 0) + 3;
+        bx += this.drawButton(screen, uiHitBoxes, hoveredUiId, bx, btnY, 'Delete', this.focusIdx === 4, 'dos-dlg-btn', 1) + 3;
+        this.drawButton(screen, uiHitBoxes, hoveredUiId, bx, btnY, 'Cancel', this.focusIdx === 5, 'dos-dlg-btn', 2);
+      }
+
+      drawOptionsDialog(screen, uiHitBoxes, hoveredUiId, app) {
+        const { x, y, w, h } = this.centerBounds(screen, 58, 19);
+        screen.drawBox(x, y, w, h, DOS_THEME.borderFg, DOS_THEME.panelBg, 'double', 'Configure Appearance', DOS_THEME.dialogTitleFg, true);
+
+        const s = app.settings;
+        const agePct = app.crtBridge ? Math.round(app.crtBridge.getAge() * 100) : 0;
+        const items = [
+          { kind: 'sep', label: 'Display' },
+          { kind: 'val', id: 'resolutionPreset', label: 'Resolution', val: s.resolutionPreset },
+          { kind: 'val', id: 'aspectRatio', label: 'Aspect ratio', val: s.aspectRatio },
+          { kind: 'chk', id: 'integerScaling', label: 'Integer scaling', val: s.integerScaling },
+          { kind: 'sep', label: 'CRT' },
+          { kind: 'chk', id: 'chromaticEnabled', label: 'Chromatic aberration', val: s.chromaticEnabled },
+          { kind: 'val', id: 'glowMode', label: 'Glow', val: s.glowMode },
+          { kind: 'val', id: 'crtAge', label: 'CRT age', val: `${agePct}%` },
+          { kind: 'act', id: 'crtDegauss', label: 'Degauss' },
+          { kind: 'act', id: 'crtOsd', label: 'CRT OSD Menu' },
+          { kind: 'sep', label: 'Gameplay' },
+          { kind: 'chk', id: 'showDamageNumbers', label: 'Damage numbers', val: s.showDamageNumbers },
+          { kind: 'chk', id: 'screenShake', label: 'Screen shake', val: s.screenShake },
+          { kind: 'chk', id: 'aimLine', label: 'Aim line', val: s.aimLine },
+          { kind: 'chk', id: 'showFps', label: 'Show FPS', val: s.showFps },
+        ];
+        this.data.items = items;
+
+        let fieldIdx = 0;
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          const ry = y + 1 + i;
+          if (it.kind === 'sep') {
+            screen.drawSeparator(x, ry, w, DOS_THEME.borderFg, DOS_THEME.panelBg, it.label, DOS_THEME.sectionTitleFg, true);
+            continue;
+          }
+
+          const myIdx = fieldIdx++;
+          const sel = this.focusIdx === myIdx;
+          const hov = hoveredUiId === `dos-opt:${myIdx}`;
+          const active = sel || hov;
+
+          if (it.kind === 'act') {
+            const btnText = `[ ${it.label} ]`;
+            const bx = x + 4;
+            screen.putText(
+              bx,
+              ry,
+              btnText,
+              active ? DOS_THEME.buttonActiveFg : DOS_THEME.buttonFg,
+              active ? DOS_THEME.buttonActiveBg : DOS_THEME.buttonBg
+            );
+            if (sel) screen.setCell(x + 2, ry, '►', DOS_THEME.hotkeyFg, DOS_THEME.panelBg);
+            const r = screen.cellRectToVirtual(bx, ry, btnText.length, 1);
+            uiHitBoxes.push({ id: 'dos-opt', meta: myIdx, x: r.x, y: r.y, w: r.w, h: r.h });
+          } else {
+            const rowBg = active ? DOS_THEME.selectedBg : DOS_THEME.panelBg;
+            const lblFg = active ? DOS_THEME.selectedFg : DOS_THEME.textFg;
+            screen.fillRect(x + 2, ry, w - 4, 1, ' ', lblFg, rowBg);
+            screen.putText(x + 3, ry, (sel ? '► ' : '  ') + it.label, lblFg, rowBg);
+
+            let fieldStr;
+            if (it.kind === 'chk') {
+              fieldStr = it.val ? '[X]' : '[ ]';
+            } else {
+              fieldStr = `[ ${String(it.val).padEnd(8, ' ')} ]`;
+            }
+            const fx = x + w - 4 - fieldStr.length;
+            const fFg = active ? DOS_THEME.selectedHotkeyFg : DOS_THEME.panelTitleFg;
+            const fBg = active ? DOS_THEME.selectedBg : DOS_THEME.panelBg;
+            screen.putText(fx, ry, fieldStr, fFg, fBg);
+
+            const r = screen.cellRectToVirtual(x + 2, ry, w - 4, 1);
+            uiHitBoxes.push({ id: 'dos-opt', meta: myIdx, x: r.x, y: r.y, w: r.w, h: r.h });
+          }
+        }
+
+        // Bottom separator + OK / Cancel buttons (indices 12 and 13)
+        const sepY = y + h - 3;
+        screen.drawSeparator(x, sepY, w, DOS_THEME.borderFg, DOS_THEME.panelBg, '', DOS_THEME.sectionTitleFg, true);
+        const btnY = y + h - 2;
+        const okX = x + Math.floor(w * 0.25);
+        const cancelX = x + Math.floor(w * 0.55);
+        this.drawButton(screen, uiHitBoxes, hoveredUiId, okX, btnY, '  OK  ', this.focusIdx === 12, 'dos-dlg-btn', 0);
+        this.drawButton(screen, uiHitBoxes, hoveredUiId, cancelX, btnY, 'Cancel', this.focusIdx === 13, 'dos-dlg-btn', 1);
+      }
+
+      drawStatusDialog(screen, uiHitBoxes, hoveredUiId, app) {
+        const p = app && app.player ? app.player : { level: 1, kills: 0, exp: 0, expToNext: 30, activeSpellId: 0 };
+        const seed = app && app.map ? app.map.seed : 0;
+        const wantH = 9 + SPELL_TYPE_LIST.length;
+        const { x, y, w, h } = this.centerBounds(screen, 48, wantH);
+        screen.drawBox(x, y, w, h, DOS_THEME.borderFg, DOS_THEME.panelBg, 'double', 'Character Status', DOS_THEME.dialogTitleFg, true);
+
+        screen.putText(x + 3, y + 2, `Level: ${p.level}`, DOS_THEME.textFg, DOS_THEME.panelBg);
+        screen.putText(x + 22, y + 2, `Kills: ${p.kills}`, DOS_THEME.textFg, DOS_THEME.panelBg);
+        screen.putText(x + 3, y + 3, `EXP:   ${Math.floor(p.exp)}/${p.expToNext}`, DOS_THEME.textFg, DOS_THEME.panelBg);
+        screen.putText(x + 22, y + 3, `Seed:  ${seed}`, DOS_THEME.mutedFg, DOS_THEME.panelBg);
+
+        screen.drawSeparator(x, y + 4, w, DOS_THEME.borderFg, DOS_THEME.panelBg, 'Spells', DOS_THEME.sectionTitleFg, true);
+        for (let i = 0; i < SPELL_TYPE_LIST.length; i++) {
+          const sp = SPELL_TYPE_LIST[i];
+          const active = p.activeSpellId === sp.id;
+          const marker = active ? '►' : ' ';
+          const rowFg = active ? DOS_THEME.selectedHotkeyFg : DOS_THEME.textFg;
+          const rowBg = active ? DOS_THEME.selectedBg : DOS_THEME.panelBg;
+          const ry = y + 5 + i;
+          screen.fillRect(x + 2, ry, w - 4, 1, ' ', rowFg, rowBg);
+          const line = `${marker} [${i + 1}] ${sp.name.padEnd(7, ' ')}  MP:${String(sp.manaCost).padStart(2, ' ')}  DMG:${String(sp.damage).padStart(2, ' ')}`;
+          screen.putText(x + 3, ry, line, rowFg, rowBg);
+        }
+
+        screen.drawSeparator(x, y + h - 3, w, DOS_THEME.borderFg, DOS_THEME.panelBg, '', DOS_THEME.sectionTitleFg, true);
+        this.drawButton(screen, uiHitBoxes, hoveredUiId, x + Math.floor((w - 9) * 0.5), y + h - 2, 'Close', true, 'dos-dlg-btn', 0);
+      }
+
+      drawJournalDialog(screen, uiHitBoxes, hoveredUiId) {
+        const { x, y, w, h } = this.centerBounds(screen, 38, 7);
+        screen.drawBox(x, y, w, h, DOS_THEME.borderFg, DOS_THEME.panelBg, 'double', 'Journal', DOS_THEME.dialogTitleFg, true);
+        screen.putTextCentered(y + 2, 'No active quests.', DOS_THEME.mutedFg, DOS_THEME.panelBg, x + 1, x + w - 2);
+        screen.drawSeparator(x, y + h - 3, w, DOS_THEME.borderFg, DOS_THEME.panelBg, '', DOS_THEME.sectionTitleFg, true);
+        this.drawButton(screen, uiHitBoxes, hoveredUiId, x + Math.floor((w - 9) * 0.5), y + h - 2, 'Close', true, 'dos-dlg-btn', 0);
+      }
+
+      handleKey(e, menu, app) {
+        const key = e.key;
+        const code = e.code;
+
+        if (this.kind === 'alert' || this.kind === 'help' || this.kind === 'status' || this.kind === 'journal') {
+          if (key === 'Enter' || key === ' ' || key === 'Escape') {
+            menu.closeTopDialog();
+            return true;
+          }
+          return true;
+        }
+
+        if (this.kind === 'confirm') {
+          const buttons = this.data.buttons || ['Yes', 'No'];
+          const hasSeed = Boolean(this.data.allowSeed);
+          const minBtn = hasSeed ? 1 : 0;
+          const maxIdx = minBtn + buttons.length - 1;
+
+          if (hasSeed && this.focusIdx === 0) {
+            if (key === 'Backspace') {
+              this.data.seedStr = (this.data.seedStr || '').slice(0, -1);
+              return true;
+            }
+            if (/^[0-9]$/.test(key) && (this.data.seedStr || '').length < 10) {
+              this.data.seedStr = (this.data.seedStr || '') + key;
+              return true;
+            }
+            if (key === 'ArrowDown' || key === 'Tab') {
+              this.focusIdx = 1;
+              return true;
+            }
+            if (key === 'Enter') {
+              if (this.data.onAction) this.data.onAction(0, this.data);
+              return true;
+            }
+          }
+
+          if (key === 'Escape') {
+            if (this.data.onAction) this.data.onAction(buttons.length - 1, this.data);
+            else menu.closeTopDialog();
+            return true;
+          }
+          if (key === 'ArrowLeft' || (key === 'Tab' && e.shiftKey)) {
+            this.focusIdx = this.focusIdx <= minBtn ? maxIdx : this.focusIdx - 1;
+            return true;
+          }
+          if (key === 'ArrowRight' || key === 'Tab') {
+            this.focusIdx = this.focusIdx >= maxIdx ? minBtn : this.focusIdx + 1;
+            return true;
+          }
+          if (hasSeed && key === 'ArrowUp') {
+            this.focusIdx = 0;
+            return true;
+          }
+          if (hasSeed && key === 'ArrowDown') {
+            this.focusIdx = minBtn;
+            return true;
+          }
+          if (key === 'Enter' || key === ' ') {
+            const btnIdx = Math.max(0, this.focusIdx - minBtn);
+            if (this.data.onAction) this.data.onAction(btnIdx, this.data);
+            return true;
+          }
+          if (key === 'y' || key === 'Y') {
+            if (this.data.onAction) this.data.onAction(0, this.data);
+            return true;
+          }
+          if (key === 'n' || key === 'N') {
+            if (this.data.onAction) this.data.onAction(buttons.length - 1, this.data);
+            return true;
+          }
+          return true;
+        }
+
+        if (this.kind === 'seed') {
+          if (key === 'Escape') {
+            menu.closeTopDialog();
+            return true;
+          }
+          if (this.focusIdx === 0) {
+            if (key === 'Backspace') {
+              this.data.seedStr = (this.data.seedStr || '').slice(0, -1);
+              return true;
+            }
+            if (/^[0-9]$/.test(key) && (this.data.seedStr || '').length < 10) {
+              this.data.seedStr = (this.data.seedStr || '') + key;
+              return true;
+            }
+            if (key === 'Enter') {
+              if (this.data.onAction) this.data.onAction(0, this.data);
+              return true;
+            }
+            if (key === 'ArrowDown' || key === 'Tab') {
+              this.focusIdx = 1;
+              return true;
+            }
+            return true;
+          }
+          if (key === 'ArrowUp') {
+            this.focusIdx = 0;
+            return true;
+          }
+          if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Tab') {
+            if (key === 'Tab' && !e.shiftKey && this.focusIdx === 2) {
+              this.focusIdx = 0;
+            } else {
+              this.focusIdx = this.focusIdx === 1 ? 2 : 1;
+            }
+            return true;
+          }
+          if (key === 'Enter' || key === ' ') {
+            if (this.data.onAction) this.data.onAction(this.focusIdx === 1 ? 0 : 1, this.data);
+            return true;
+          }
+          return true;
+        }
+
+        if (this.kind === 'slots') {
+          if (key === 'Escape') {
+            menu.closeTopDialog();
+            return true;
+          }
+          if (key === 'ArrowUp' || code === 'KeyW') {
+            if (this.focusIdx >= 3) this.focusIdx = this.data.selectedSlot;
+            else {
+              this.focusIdx = (this.focusIdx - 1 + SAVE_SLOT_COUNT) % SAVE_SLOT_COUNT;
+              this.data.selectedSlot = this.focusIdx;
+            }
+            return true;
+          }
+          if (key === 'ArrowDown' || code === 'KeyS') {
+            if (this.focusIdx < 3) {
+              this.focusIdx = (this.focusIdx + 1) % SAVE_SLOT_COUNT;
+              this.data.selectedSlot = this.focusIdx;
+            } else {
+              this.focusIdx = 0;
+              this.data.selectedSlot = 0;
+            }
+            return true;
+          }
+          if (key === 'Tab') {
+            if (this.focusIdx < 3) this.focusIdx = 3;
+            else this.focusIdx = this.focusIdx === 5 ? this.data.selectedSlot : this.focusIdx + 1;
+            return true;
+          }
+          if (key === 'ArrowLeft' && this.focusIdx >= 3) {
+            this.focusIdx = this.focusIdx <= 3 ? 5 : this.focusIdx - 1;
+            return true;
+          }
+          if (key === 'ArrowRight' && this.focusIdx >= 3) {
+            this.focusIdx = this.focusIdx >= 5 ? 3 : this.focusIdx + 1;
+            return true;
+          }
+          if (key === 'Delete' || key === 'Del') {
+            const slotIdx = this.data.selectedSlot;
+            if (this.data.onDeleteSlot) this.data.onDeleteSlot(slotIdx);
+            return true;
+          }
+          if (key === '1' || key === '2' || key === '3') {
+            const idx = Number(key) - 1;
+            this.data.selectedSlot = idx;
+            this.focusIdx = idx;
+            return true;
+          }
+          if (key === 'Enter' || key === ' ') {
+            if (this.focusIdx < 3) {
+              if (this.data.onActivateSlot) this.data.onActivateSlot(this.focusIdx);
+            } else if (this.focusIdx === 3) {
+              if (this.data.onActivateSlot) this.data.onActivateSlot(this.data.selectedSlot);
+            } else if (this.focusIdx === 4) {
+              if (this.data.onDeleteSlot) this.data.onDeleteSlot(this.data.selectedSlot);
+            } else {
+              menu.closeTopDialog();
+            }
+            return true;
+          }
+          return true;
+        }
+
+        if (this.kind === 'options') {
+          const totalFields = 12; // indices 0..11, buttons 12 (OK), 13 (Cancel)
+          if (key === 'Escape') {
+            if (this.data.onCancel) this.data.onCancel();
+            return true;
+          }
+          if (key === 'Tab') {
+            if (this.focusIdx < totalFields) {
+              this.focusIdx = totalFields;
+            } else if (this.focusIdx === totalFields && !e.shiftKey) {
+              this.focusIdx = totalFields + 1;
+            } else if (this.focusIdx === totalFields + 1 && e.shiftKey) {
+              this.focusIdx = totalFields;
+            } else {
+              this.focusIdx = 0;
+            }
+            return true;
+          }
+          if (key === 'ArrowUp' || code === 'KeyW') {
+            if (this.focusIdx >= totalFields) this.focusIdx = totalFields - 1;
+            else this.focusIdx = (this.focusIdx - 1 + totalFields) % totalFields;
+            return true;
+          }
+          if (key === 'ArrowDown' || code === 'KeyS') {
+            if (this.focusIdx < totalFields - 1) this.focusIdx++;
+            else if (this.focusIdx === totalFields - 1) this.focusIdx = totalFields;
+            else this.focusIdx = 0;
+            return true;
+          }
+          if (key === 'Home') {
+            this.focusIdx = 0;
+            return true;
+          }
+          if (key === 'End') {
+            this.focusIdx = totalFields;
+            return true;
+          }
+          if (this.focusIdx >= totalFields) {
+            if (key === 'ArrowLeft' || key === 'ArrowRight') {
+              this.focusIdx = this.focusIdx === totalFields ? totalFields + 1 : totalFields;
+              return true;
+            }
+            if (key === 'Enter' || key === ' ') {
+              if (this.focusIdx === totalFields) {
+                if (this.data.onOk) this.data.onOk();
+              } else {
+                if (this.data.onCancel) this.data.onCancel();
+              }
+              return true;
+            }
+            return true;
+          }
+
+          if (key === 'ArrowLeft' || code === 'KeyA') {
+            if (this.data.onCycleField) this.data.onCycleField(this.focusIdx, -1);
+            return true;
+          }
+          if (key === 'ArrowRight' || code === 'KeyD' || key === 'Enter' || key === ' ') {
+            if (this.data.onCycleField) this.data.onCycleField(this.focusIdx, 1);
+            return true;
+          }
+          return true;
+        }
+
+        return false;
+      }
+
+      handleClick(hit, menu) {
+        if (!hit) return false;
+        if (hit.id === 'dos-dlg-seed') {
+          this.focusIdx = 0;
+          return true;
+        }
+        if (hit.id === 'dos-slot') {
+          const idx = hit.meta;
+          if (this.data.selectedSlot === idx && this.focusIdx === idx) {
+            if (this.data.onActivateSlot) this.data.onActivateSlot(idx);
+          } else {
+            this.data.selectedSlot = idx;
+            this.focusIdx = idx;
+          }
+          return true;
+        }
+        if (hit.id === 'dos-opt') {
+          this.focusIdx = hit.meta;
+          if (this.data.onCycleField) this.data.onCycleField(hit.meta, 1);
+          return true;
+        }
+        if (hit.id === 'dos-dlg-btn') {
+          const bIdx = hit.meta;
+          if (this.kind === 'alert' || this.kind === 'help' || this.kind === 'status' || this.kind === 'journal') {
+            menu.closeTopDialog();
+            return true;
+          }
+          if (this.kind === 'confirm') {
+            if (this.data.onAction) this.data.onAction(bIdx, this.data);
+            return true;
+          }
+          if (this.kind === 'seed') {
+            if (this.data.onAction) this.data.onAction(bIdx, this.data);
+            return true;
+          }
+          if (this.kind === 'slots') {
+            if (bIdx === 0 && this.data.onActivateSlot) this.data.onActivateSlot(this.data.selectedSlot);
+            else if (bIdx === 1 && this.data.onDeleteSlot) this.data.onDeleteSlot(this.data.selectedSlot);
+            else menu.closeTopDialog();
+            return true;
+          }
+          if (this.kind === 'options') {
+            if (bIdx === 0 && this.data.onOk) this.data.onOk();
+            else if (bIdx === 1 && this.data.onCancel) this.data.onCancel();
+            return true;
+          }
+        }
+        return false;
+      }
+    }
+
+    const DOS_MENU_ITEMS = [
+      { id: 'newGame', label: 'New Game', hotkey: 'N' },
+      { id: 'loadSave', label: 'Load Save', hotkey: 'L' },
+      { id: 'options', label: 'Options', hotkey: 'O' },
+      { id: 'quitDos', label: 'Quit to DOS', hotkey: 'Q' },
+    ];
+
+    // Gothic CP437 banner with per-cell shading keys ('R'=bright red, 'r'=dark red, 'b'=brown)
+    const DOS_GOTHIC_BANNER_ROWS = [
+      {
+        chars: '╔═▄█████▄═╗ ╔█████▄═╗ ▀▄  ▄▀ ╔█████▄═╗ ██████',
+        shade: 'bbrRRRRRRrb brRRRRRrb Rr  rR brRRRRRrb RRRRRR',
+      },
+      {
+        chars: '║ ██▌  ▀█▐║ ║██▌ ▐█▌║  ▀██▀  ║██▌ ▐█▌║ ▐▌██▌▐',
+        shade: 'b RRr  rRrb bRRr rRrb  rRRr  bRRr rRrb brRRrb',
+      },
+      {
+        chars: '  ██▌   ▄   ║█████▀    ▐██▌  ║█████▀     ██▌ ',
+        shade: '  RRr   r   bRRRRRr    rRRr  bRRRRRr     RRr ',
+      },
+      {
+        chars: '╚═▀█████▀═╝ ╚██▌ ▀█▄╝  ▐██▌  ╚██▌    ╝   ██▌ ',
+        shade: 'bbrRRRRRrrb bRRr rRrb  rRRr  bRRr    b   RRr ',
+      },
+    ];
+
+    const DOS_FAKE_DIR = [
+      ' Volume in drive C is MS-DOS_622',
+      ' Volume Serial Number is 1994-C9A2',
+      ' Directory of C:\\CRYPT',
+      '',
+      'CRYPT    EXE       184,320  12-16-94   1:00p',
+      'DUNGEON  DAT        65,536  12-16-94   1:00p',
+      'VGA8X16  FNT         4,096  12-16-94   1:00p',
+      'README   TXT         2,148  12-16-94   1:00p',
+      '        4 file(s)        256,100 bytes',
+      '                      14,811,136 bytes free',
+    ];
+
+    /**
+     * Controller for MS-DOS Main Menu, stacked dialogs, boot/wipe transitions, and DOS shell.
+     */
+    class DosMenu {
+      constructor(app) {
+        this.app = app;
+        this.selectedIdx = 0;
+        this.dialogs = [];
+
+        this.dosLines = [];
+        this.dosInput = '';
+        this.resetDosShell();
+      }
+
+      resetDosShell() {
+        this.dosLines = [
+          'Thank you for playing CRYPT.',
+          '',
+        ];
+        this.dosInput = '';
+      }
+
+      hasDialog() {
+        return this.dialogs.length > 0;
+      }
+
+      topDialog() {
+        return this.dialogs.length > 0 ? this.dialogs[this.dialogs.length - 1] : null;
+      }
+
+      pushDialog(dialog) {
+        this.dialogs.push(dialog);
+      }
+
+      closeTopDialog() {
+        const popped = this.dialogs.pop();
+        if (popped && popped.onClose) popped.onClose();
+      }
+
+      closeAllDialogs() {
+        this.dialogs.length = 0;
+      }
+
+      static formatClock() {
+        const now = new Date();
+        let h = now.getHours();
+        const m = String(now.getMinutes()).padStart(2, '0');
+        const ampm = h >= 12 ? 'pm' : 'am';
+        h = h % 12;
+        if (h === 0) h = 12;
+        return `${String(h).padStart(2, ' ')}:${m} ${ampm}`;
+      }
+
+      formatClock() {
+        return DosMenu.formatClock();
+      }
+
+      drawBackground(screen, startRow = 1, endRow = screen.rows - 2) {
+        const y0 = Math.max(0, startRow);
+        const y1 = Math.min(screen.rows - 1, endRow);
+        for (let r = y0; r <= y1; r++) {
+          for (let c = 0; c < screen.cols; c++) {
+            const ch = hash2D(c, r, 4219) < 0.085 ? DOS_THEME.bgAltCh : DOS_THEME.bgCh;
+            screen.setCell(c, r, ch, DOS_THEME.bgFg, DOS_THEME.bgBg);
+          }
+        }
+      }
+
+      drawTorch(screen, tx, ty, time, phase) {
+        const flames = DOS_THEME.torchFlameColors;
+        const fIdx = (Math.floor(time * 7) + phase) % flames.length;
+        const flameFg = flames[fIdx];
+        const flameCh = ((Math.floor(time * 5) + phase) & 1) === 0 ? '▲' : '♦';
+        screen.setCell(tx, ty, flameCh, flameFg, DOS_THEME.panelBg);
+        screen.setCell(tx, ty + 1, '▼', DOS_THEME.torchCupFg, DOS_THEME.panelBg);
+        screen.setCell(tx, ty + 2, '║', DOS_THEME.torchStandFg, DOS_THEME.panelBg);
+      }
+
+      drawStatusHint(screen, row, hintText) {
+        const maxCol = screen.cols - 2;
+        let cx = 2;
+        const segments = String(hintText).split(' │ ');
+        for (let s = 0; s < segments.length; s++) {
+          if (s > 0) {
+            const sep = ' │ ';
+            for (let k = 0; k < sep.length && cx < maxCol; k++) {
+              screen.setCell(cx++, row, sep[k], DOS_THEME.statusBarFg, DOS_THEME.statusBarBg);
+            }
+          }
+          const seg = segments[s];
+          let splitAt = seg.startsWith('Enter / Esc ') ? 11 : seg.indexOf(' ');
+          if (splitAt < 0) splitAt = seg.length;
+          for (let i = 0; i < seg.length && cx < maxCol; i++) {
+            const fg = i < splitAt ? DOS_THEME.statusBarKeyFg : DOS_THEME.statusBarFg;
+            screen.setCell(cx++, row, seg[i], fg, DOS_THEME.statusBarBg);
+          }
+        }
+      }
+
+      drawBoot(screen, time) {
+        screen.clear(' ', VGA.LIGHT_GRAY, VGA.BLACK);
+        screen.putText(2, 1, 'Starting CRYPT...', VGA.LIGHT_GRAY, VGA.BLACK);
+        const blink = Math.floor(time / 0.53) % 2 === 0;
+        if (blink) {
+          screen.setCell(19, 1, '_', VGA.LIGHT_GRAY, VGA.BLACK);
+        }
+      }
+
+      drawWipeToVirtual(vctx, screen, vw, vh, progress) {
+        // Quick text-mode block curtain wipe opening from center to reveal gameplay
+        const t = clamp(progress, 0, 1);
+        const b = screen.computeBlitRect(vw, vh);
+        const rows = screen.rows;
+        const cols = screen.cols;
+        const rowH = b.dstH / rows;
+        const centerRow = Math.floor(rows * 0.5);
+        const halfRows = Math.ceil(rows * 0.5);
+        const openRows = Math.floor(t * (halfRows + 2));
+
+        vctx.save();
+        vctx.imageSmoothingEnabled = false;
+        for (let r = 0; r < rows; r++) {
+          const distFromCenter = Math.abs(r - centerRow);
+          if (distFromCenter < openRows - 1) continue;
+          const isEdge = distFromCenter === openRows - 1;
+          const ry = Math.floor(b.dstY + r * rowH);
+          const rh = r === rows - 1 ? Math.max(1, vh - ry) : Math.ceil(rowH);
+          vctx.fillStyle = isEdge ? DOS_COLORS[DOS_THEME.wipeEdgeBg] : DOS_COLORS[DOS_THEME.wipeBg];
+          vctx.fillRect(0, ry, vw, rh);
+          if (isEdge) {
+            vctx.fillStyle = DOS_COLORS[DOS_THEME.wipeEdgeFg];
+            const stepX = Math.max(4, Math.round(b.dstW / cols));
+            for (let x = 0; x < vw; x += stepX * 2) {
+              vctx.fillRect(x, ry, stepX, Math.max(2, Math.floor(rh * 0.5)));
+              vctx.fillRect(x + stepX, ry + Math.floor(rh * 0.5), stepX, Math.ceil(rh * 0.5));
+            }
+          }
+        }
+        vctx.restore();
+      }
+
+      drawDosShell(screen, time) {
+        screen.clear(' ', VGA.LIGHT_GRAY, VGA.BLACK);
+        const maxHistory = Math.max(1, screen.rows - 3);
+        const start = Math.max(0, this.dosLines.length - maxHistory);
+        let row = 1;
+        for (let i = start; i < this.dosLines.length && row <= maxHistory; i++) {
+          screen.putText(2, row, this.dosLines[i].slice(0, screen.cols - 4), VGA.LIGHT_GRAY, VGA.BLACK);
+          row++;
+        }
+        const promptLine = `C:\\CRYPT>${this.dosInput}`;
+        screen.putText(2, row, promptLine.slice(0, screen.cols - 4), VGA.LIGHT_GRAY, VGA.BLACK);
+        const blink = Math.floor(time / 0.53) % 2 === 0;
+        if (blink) {
+          const cursorX = Math.min(screen.cols - 3, 2 + promptLine.length);
+          screen.setCell(cursorX, row, '_', VGA.LIGHT_GRAY, VGA.BLACK);
+        }
+      }
+
+      drawMainMenu(screen, uiHitBoxes, hoveredUiId, time = 0) {
+        const cols = screen.cols;
+        const rows = screen.rows;
+
+        // Row 0: Dark-fantasy title bar (red bg, bright red & brown text)
+        screen.fillRect(0, 0, cols, 1, ' ', DOS_THEME.titleBarFg, DOS_THEME.titleBarBg);
+        screen.putText(2, 0, 'CRYPT', DOS_THEME.titleBarFg, DOS_THEME.titleBarBg);
+        screen.putTextCentered(0, 'Dungeon Shell v1.0', DOS_THEME.titleBarSubFg, DOS_THEME.titleBarBg, 2, cols - 3);
+        const clock = this.formatClock();
+        screen.putText(cols - clock.length - 2, 0, clock, DOS_THEME.titleBarFg, DOS_THEME.titleBarBg);
+
+        // Rows 1..(rows-2): Faint crypt-wall stipple with deterministic stone texture
+        this.drawBackground(screen, 1, rows - 2);
+
+        // Center banner + main menu vertically while respecting >= 2 cols & >= 1 row safe margin
+        const bw = Math.min(51, cols - 12);
+        const bh = 8;
+        const mw = Math.min(34, cols - 4);
+        const mh = 10;
+        const availRows = Math.max(19, rows - 2);
+        const gap = availRows >= 22 ? 2 : 1;
+        const totalH = bh + gap + mh;
+        const topY = 1 + Math.max(1, Math.floor((availRows - totalH) * 0.5));
+
+        const bx = clamp(Math.floor((cols - bw) * 0.5), 2, Math.max(2, cols - bw - 2));
+        const by = clamp(topY, 1, Math.max(1, rows - totalH - 1));
+
+        // Gothic banner box + per-cell shaded CP437 block art
+        screen.drawBox(bx, by, bw, bh, DOS_THEME.bannerFrameFg, DOS_THEME.panelBg, 'double', '', DOS_THEME.panelTitleFg, true);
+        const artW = DOS_GOTHIC_BANNER_ROWS[0].chars.length;
+        const artX = bx + Math.floor((bw - artW) * 0.5);
+        for (let r = 0; r < DOS_GOTHIC_BANNER_ROWS.length; r++) {
+          const line = DOS_GOTHIC_BANNER_ROWS[r];
+          const py = by + 1 + r;
+          for (let c = 0; c < line.chars.length; c++) {
+            const ch = line.chars[c];
+            if (ch === ' ') continue;
+            const k = line.shade[c];
+            const fg = k === 'R' ? DOS_THEME.bannerMainFg : k === 'b' ? DOS_THEME.bannerAccentFg : DOS_THEME.bannerShadeFg;
+            screen.setCell(artX + c, py, ch, fg, DOS_THEME.panelBg);
+          }
+        }
+        screen.putTextCentered(by + 6, '2.5D ASCII ROGUELIKE', DOS_THEME.bannerSubFg, DOS_THEME.panelBg, bx + 1, bx + bw - 2);
+
+        // Flanking animated torches when horizontal margin permits
+        if (bx >= 6 && bx + bw + 4 <= cols - 2) {
+          this.drawTorch(screen, bx - 4, by + 2, time, 0);
+          this.drawTorch(screen, bx + bw + 3, by + 2, time, 2);
+        }
+
+        // Main Menu box centered below banner
+        const mx = clamp(Math.floor((cols - mw) * 0.5), 2, Math.max(2, cols - mw - 2));
+        const my = clamp(by + bh + gap, 1, Math.max(1, rows - mh - 1));
+        screen.drawBox(mx, my, mw, mh, DOS_THEME.borderFg, DOS_THEME.panelBg, 'double', 'Main Menu', DOS_THEME.panelTitleFg, true);
+
+        for (let i = 0; i < DOS_MENU_ITEMS.length; i++) {
+          const item = DOS_MENU_ITEMS[i];
+          const ry = my + 2 + i;
+          const sel = !this.hasDialog() && this.selectedIdx === i;
+          const hov = !this.hasDialog() && hoveredUiId === `dos-menu:${i}`;
+          const active = sel || hov;
+
+          const rowBg = active ? DOS_THEME.selectedBg : DOS_THEME.panelBg;
+          const textFg = active ? DOS_THEME.selectedFg : DOS_THEME.textFg;
+          const hotFg = active ? DOS_THEME.selectedHotkeyFg : DOS_THEME.hotkeyFg;
+
+          screen.fillRect(mx + 1, ry, mw - 2, 1, ' ', textFg, rowBg);
+          const prefix = active ? ' ► ' : '   ';
+          screen.putText(mx + 1, ry, prefix, textFg, rowBg);
+          screen.setCell(mx + 4, ry, item.label[0], hotFg, rowBg);
+          screen.putText(mx + 5, ry, item.label.slice(1), textFg, rowBg);
+
+          if (!this.hasDialog()) {
+            const r = screen.cellRectToVirtual(mx + 1, ry, mw - 2, 1);
+            uiHitBoxes.push({ id: 'dos-menu', meta: i, x: r.x, y: r.y, w: r.w, h: r.h });
+          }
+        }
+
+        screen.drawSeparator(mx, my + 7, mw, DOS_THEME.borderFg, DOS_THEME.panelBg, '', DOS_THEME.sectionTitleFg, true);
+        screen.putTextCentered(my + 8, '☺ Press F1 for help', DOS_THEME.mutedFg, DOS_THEME.panelBg, mx + 1, mx + mw - 2);
+
+        // Stacked dialogs over main menu
+        for (let d = 0; d < this.dialogs.length; d++) {
+          const isTop = d === this.dialogs.length - 1;
+          const dlgHits = isTop ? uiHitBoxes : [];
+          this.dialogs[d].draw(screen, dlgHits, isTop ? hoveredUiId : null, this.app);
+        }
+
+        // Bottom row: Status bar (dark gray bg, light gray text, yellow keys)
+        const top = this.topDialog();
+        const hintText = top
+          ? top.statusHint
+          : 'F1 Help │ ↑↓ Choose │ Enter Select │ N/L/O/Q Hotkey │ F2 Seed';
+        screen.fillRect(0, rows - 1, cols, 1, ' ', DOS_THEME.statusBarFg, DOS_THEME.statusBarBg);
+        this.drawStatusHint(screen, rows - 1, hintText);
+      }
+
+      handleMainMenuKey(e) {
+        if (this.hasDialog()) {
+          return this.topDialog().handleKey(e, this, this.app);
+        }
+
+        const key = e.key;
+        const code = e.code;
+        if (key === 'Escape') {
+          // Esc does nothing on Main Menu
+          return true;
+        }
+        if (key === 'F1' || code === 'F1') {
+          this.app.openHelpDialog();
+          return true;
+        }
+        if (key === 'F2' || code === 'F2') {
+          this.app.openCustomSeedDialog();
+          return true;
+        }
+        if (key === 'ArrowUp' || code === 'KeyW') {
+          this.selectedIdx = (this.selectedIdx - 1 + DOS_MENU_ITEMS.length) % DOS_MENU_ITEMS.length;
+          return true;
+        }
+        if (key === 'ArrowDown' || code === 'KeyS') {
+          this.selectedIdx = (this.selectedIdx + 1) % DOS_MENU_ITEMS.length;
+          return true;
+        }
+        if (key === 'Home') {
+          this.selectedIdx = 0;
+          return true;
+        }
+        if (key === 'End') {
+          this.selectedIdx = DOS_MENU_ITEMS.length - 1;
+          return true;
+        }
+        if (key === 'Enter' || key === ' ') {
+          this.activateItem(this.selectedIdx);
+          return true;
+        }
+
+        const upper = key.length === 1 ? key.toUpperCase() : '';
+        for (let i = 0; i < DOS_MENU_ITEMS.length; i++) {
+          if (DOS_MENU_ITEMS[i].hotkey === upper) {
+            this.selectedIdx = i;
+            this.activateItem(i);
+            return true;
+          }
+        }
+        return false;
+      }
+
+      handleDosShellKey(e) {
+        const key = e.key;
+        if (key === 'Backspace') {
+          this.dosInput = this.dosInput.slice(0, -1);
+          return true;
+        }
+        if (key === 'Enter') {
+          const cmdRaw = this.dosInput;
+          const cmd = cmdRaw.trim().toLowerCase();
+          this.dosLines.push(`C:\\CRYPT>${cmdRaw}`);
+          this.dosInput = '';
+
+          if (cmd === 'crypt') {
+            this.resetDosShell();
+            this.app.setState('title');
+            return true;
+          }
+          if (cmd === 'ver') {
+            this.dosLines.push('');
+            this.dosLines.push('MS-DOS Version 6.22');
+            this.dosLines.push('');
+          } else if (cmd === 'dir') {
+            for (let i = 0; i < DOS_FAKE_DIR.length; i++) {
+              this.dosLines.push(DOS_FAKE_DIR[i]);
+            }
+            this.dosLines.push('');
+          } else if (cmd === 'cls') {
+            this.dosLines = [];
+          } else if (cmd.length > 0) {
+            this.dosLines.push('Bad command or file name');
+            this.dosLines.push('');
+          }
+          return true;
+        }
+        if (key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (this.dosInput.length < 68) {
+            this.dosInput += key;
+          }
+          return true;
+        }
+        return true;
+      }
+
+      activateItem(idx) {
+        const item = DOS_MENU_ITEMS[idx];
+        if (!item) return;
+        if (item.id === 'newGame') this.app.handleNewGameMenu();
+        else if (item.id === 'loadSave') this.app.openSaveSlotDialog('load');
+        else if (item.id === 'options') this.app.openOptionsDialog();
+        else if (item.id === 'quitDos') {
+          this.resetDosShell();
+          this.app.setState('dos');
+        }
+      }
+
+      handleClick(hit) {
+        if (!hit) return false;
+        if (this.hasDialog()) {
+          return this.topDialog().handleClick(hit, this);
+        }
+        if (hit.id === 'dos-menu') {
+          this.selectedIdx = hit.meta;
+          this.activateItem(hit.meta);
+          return true;
+        }
+        return false;
+      }
+    }
+
+    function buildHudStatBarCells(val, max, width = 10) {
+      const ratio = max > 0 ? clamp(val / max, 0, 1) : 0;
+      const exact = ratio * width;
+      const full = Math.floor(exact);
+      const rem = exact - full;
+      let out = '';
+      for (let i = 0; i < width; i++) {
+        if (i < full) {
+          out += '█';
+        } else if (i === full && (rem > 0 || (val > 0 && full === 0))) {
+          out += rem >= 0.5 ? '▓' : '▒';
+        } else {
+          out += '░';
+        }
+      }
+      return out;
+    }
+
+    function computeHudLayout(cols, rows) {
+      const safeCols = Math.max(20, Math.floor(cols));
+      const safeRows = Math.max(12, Math.floor(rows));
+      const insetX = 1;
+      const insetY = 1;
+      const innerW = Math.max(10, safeCols - insetX * 2);
+
+      const titleBar = {
+        x: insetX,
+        y: insetY,
+        w: innerW,
+        h: 1,
+      };
+
+      const quickSlots = {
+        x: insetX,
+        y: safeRows - insetY - 1,
+        w: innerW,
+        h: 1,
+      };
+
+      const bottomBar = {
+        x: insetX,
+        y: quickSlots.y - 1,
+        w: innerW,
+        h: 1,
+      };
+
+      const maxOverlayBottom = bottomBar.y - 1;
+      const miniY = titleBar.y + 2;
+      const miniMaxH = Math.max(4, maxOverlayBottom - miniY + 1);
+      const miniW = clamp(Math.floor(safeCols * 0.2), 16, Math.min(32, innerW - 2));
+      const miniH = Math.min(clamp(Math.floor(safeRows * 0.25), 6, 12), miniMaxH);
+      const minimap = {
+        x: Math.max(insetX, safeCols - insetX - 1 - miniW),
+        y: miniY,
+        w: miniW,
+        h: miniH,
+        visible: true,
+      };
+
+      const chronH = 6; // 4 text lines + 2 border rows
+      const chronY = bottomBar.y - chronH;
+      const desiredChronW = clamp(Math.floor(safeCols * 0.45), 30, 60);
+      const vertOverlap = chronY < (minimap.y + minimap.h);
+      const maxChronW = vertOverlap ? Math.max(0, minimap.x - insetX - 1) : innerW;
+      const chronW = Math.min(desiredChronW, maxChronW);
+      const chronVisible = safeRows >= 24 && chronY > (titleBar.y + 1) && chronW >= 18;
+      const chronicle = {
+        x: insetX,
+        y: chronY,
+        w: Math.max(18, chronW),
+        h: chronH,
+        lines: chronH - 2,
+        visible: chronVisible,
+      };
+
+      return {
+        cols: safeCols,
+        rows: safeRows,
+        insetX,
+        insetY,
+        titleBar,
+        bottomBar,
+        quickSlots,
+        minimap,
+        chronicle,
+      };
+    }
+
+    /**
+     * In-game MS-DOS text-mode HUD rendered onto its own transparent DosScreen.
+     */
+    class HudLayer {
+      constructor() {
+        this.screen = new DosScreen({
+          transparentBg: true,
+          minCols: 80,
+          minRows: 20,
+          allowStretch: false,
+        });
+        this.overlaysVisible = true;
+        this.dialogs = [];
+        this.cachedHitBoxes = [];
+        this.chronicle = {
+          maxLines: 4,
+          items: [],
+          version: 0,
+          push: (text) => {
+            const str = String(text);
+            this.chronicle.items.push(str);
+            if (this.chronicle.items.length > this.chronicle.maxLines) {
+              this.chronicle.items.shift();
+            }
+            this.chronicle.version++;
+            this.dirty = true;
+          },
+          clear: () => {
+            this.chronicle.items.length = 0;
+            this.chronicle.version++;
+            this.dirty = true;
+          },
+        };
+        this.dirty = true;
+        this.lastState = {
+          vw: -1,
+          vh: -1,
+          cols: -1,
+          rows: -1,
+          hp: -1,
+          maxHp: -1,
+          mp: -1,
+          maxMp: -1,
+          exp: -1,
+          expNext: -1,
+          level: -1,
+          kills: -1,
+          activeSpellId: -1,
+          hpFlash: -1,
+          mpFlash: -1,
+          expFlash: -1,
+          clockKey: '',
+          fpsText: '',
+          showFps: false,
+          overlaysVisible: true,
+          fontMode: '',
+          chronicleVersion: -1,
+          dialogKind: '',
+          dialogFocus: -1,
+          hoveredUiId: null,
+          seed: -1,
+        };
+      }
+
+      toggleOverlays() {
+        this.overlaysVisible = !this.overlaysVisible;
+        this.dirty = true;
+        return this.overlaysVisible;
+      }
+
+      hasDialog() {
+        return this.dialogs.length > 0;
+      }
+
+      topDialog() {
+        return this.dialogs.length > 0 ? this.dialogs[this.dialogs.length - 1] : null;
+      }
+
+      pushDialog(dialog) {
+        this.dialogs.push(dialog);
+        this.dirty = true;
+      }
+
+      closeTopDialog() {
+        const popped = this.dialogs.pop();
+        if (popped && popped.onClose) popped.onClose();
+        this.dirty = true;
+        return popped;
+      }
+
+      closeAllDialogs() {
+        if (this.dialogs.length > 0) {
+          this.dialogs.length = 0;
+          this.dirty = true;
+        }
+      }
+
+      drawMinimapStub(screen, rect) {
+        void screen;
+        void rect;
+      }
+
+      drawChronicle(screen, rect) {
+        if (!rect.visible) return;
+        screen.drawBox(
+          rect.x,
+          rect.y,
+          rect.w,
+          rect.h,
+          DOS_THEME.borderFg,
+          DOS_THEME.panelBg,
+          'single',
+          'CHRONICLE',
+          DOS_THEME.panelTitleFg,
+          false
+        );
+        const maxTextW = Math.max(0, rect.w - 2);
+        const lines = this.chronicle.items;
+        for (let i = 0; i < lines.length && i < rect.lines; i++) {
+          const line = lines[i].slice(0, maxTextW);
+          screen.putText(rect.x + 1, rect.y + 1 + i, line, DOS_THEME.textFg, DOS_THEME.panelBg);
+        }
+      }
+
+      draw(vctx, vw, vh, app) {
+        const screen = this.screen;
+        const fontSynced = screen.syncFontFrom(app ? app.dosScreen : null);
+        screen.configureForViewport(vw, vh);
+
+        const player = app && app.player ? app.player : null;
+        const hpInt = player ? (player.hp <= 0 ? 0 : Math.ceil(player.hp)) : 0;
+        const maxHp = player ? player.maxHp : 0;
+        const mpInt = player ? Math.floor(player.mana) : 0;
+        const maxMp = player ? player.maxMana : 0;
+        const expInt = player ? Math.floor(player.exp) : 0;
+        const expNext = player ? player.expToNext : 1;
+        const level = player ? player.level : 1;
+        const kills = player ? player.kills : 0;
+        const activeSpellId = player ? player.activeSpellId : 0;
+        const hpFlash = player && player.hpFlashTimer > 0 ? player.hpFlashKind : 0;
+        const mpFlash = player && player.mpFlashTimer > 0 ? 1 : 0;
+        const expFlash = player && player.expFlashTimer > 0 ? 1 : 0;
+        const showFps = Boolean(app && app.settings && app.settings.showFps);
+        const fpsText = showFps ? `FPS:${app.displayFps} ${app.displayFrameMs.toFixed(1)}ms` : '';
+        const clockStr = DosMenu.formatClock();
+        const topDlg = this.topDialog();
+        const dialogKind = topDlg ? topDlg.kind : '';
+        const dialogFocus = topDlg ? topDlg.focusIdx : -1;
+        const hoveredUiId = dialogKind && app ? app.hoveredUiId : null;
+        const seed = app && app.map ? app.map.seed : 0;
+
+        const st = this.lastState;
+        const needsRedraw =
+          this.dirty ||
+          fontSynced ||
+          st.vw !== screen.viewW ||
+          st.vh !== screen.viewH ||
+          st.cols !== screen.cols ||
+          st.rows !== screen.rows ||
+          st.hp !== hpInt ||
+          st.maxHp !== maxHp ||
+          st.mp !== mpInt ||
+          st.maxMp !== maxMp ||
+          st.exp !== expInt ||
+          st.expNext !== expNext ||
+          st.level !== level ||
+          st.kills !== kills ||
+          st.activeSpellId !== activeSpellId ||
+          st.hpFlash !== hpFlash ||
+          st.mpFlash !== mpFlash ||
+          st.expFlash !== expFlash ||
+          st.clockKey !== clockStr ||
+          st.fpsText !== fpsText ||
+          st.showFps !== showFps ||
+          st.overlaysVisible !== this.overlaysVisible ||
+          st.fontMode !== screen.fontMode ||
+          st.chronicleVersion !== this.chronicle.version ||
+          st.dialogKind !== dialogKind ||
+          st.dialogFocus !== dialogFocus ||
+          st.hoveredUiId !== hoveredUiId ||
+          st.seed !== seed;
+
+        if (needsRedraw) {
+          this.dirty = false;
+          st.vw = screen.viewW;
+          st.vh = screen.viewH;
+          st.cols = screen.cols;
+          st.rows = screen.rows;
+          st.hp = hpInt;
+          st.maxHp = maxHp;
+          st.mp = mpInt;
+          st.maxMp = maxMp;
+          st.exp = expInt;
+          st.expNext = expNext;
+          st.level = level;
+          st.kills = kills;
+          st.activeSpellId = activeSpellId;
+          st.hpFlash = hpFlash;
+          st.mpFlash = mpFlash;
+          st.expFlash = expFlash;
+          st.clockKey = clockStr;
+          st.fpsText = fpsText;
+          st.showFps = showFps;
+          st.overlaysVisible = this.overlaysVisible;
+          st.fontMode = screen.fontMode;
+          st.chronicleVersion = this.chronicle.version;
+          st.dialogKind = dialogKind;
+          st.dialogFocus = dialogFocus;
+          st.hoveredUiId = hoveredUiId;
+          st.seed = seed;
+
+          this.cachedHitBoxes.length = 0;
+          const layout = computeHudLayout(screen.cols, screen.rows);
+          screen.clear(' ', VGA.LIGHT_GRAY, VGA.TRANSPARENT);
+
+          // 1. Title bar
+          const tb = layout.titleBar;
+          screen.fillRect(tb.x, tb.y, tb.w, tb.h, ' ', DOS_THEME.titleBarFg, DOS_THEME.titleBarBg);
+          screen.putText(tb.x + 1, tb.y, 'CRYPT', DOS_THEME.titleBarFg, DOS_THEME.titleBarBg);
+          if (showFps && fpsText) {
+            screen.putTextCentered(tb.y, fpsText, DOS_THEME.titleBarSubFg, DOS_THEME.titleBarBg, tb.x + 7, tb.x + tb.w - clockStr.length - 3);
+          }
+          screen.putText(tb.x + tb.w - 1 - clockStr.length, tb.y, clockStr, DOS_THEME.titleBarFg, DOS_THEME.titleBarBg);
+
+          // 2. Bottom stat bar: HP:[...] 52/52  MP:[...] 30/30  EXP:[...] 0%
+          const bb = layout.bottomBar;
+          screen.fillRect(bb.x, bb.y, bb.w, bb.h, ' ', VGA.LIGHT_GRAY, VGA.BLACK);
+          let cx = bb.x + 1;
+
+          const hpBar = buildHudStatBarCells(hpInt, maxHp, 10);
+          const hpValStr = `${hpInt}/${maxHp}`;
+          const hpColor = hpFlash === 1 ? VGA.WHITE : hpFlash === 2 ? VGA.BRIGHT_GREEN : VGA.BRIGHT_RED;
+          const hpLabelColor = hpFlash === 1 ? VGA.WHITE : VGA.RED;
+          screen.putText(cx, bb.y, 'HP:[', hpLabelColor, VGA.BLACK);
+          cx += 4;
+          screen.putText(cx, bb.y, hpBar, hpColor, VGA.BLACK);
+          cx += hpBar.length;
+          screen.putText(cx, bb.y, `] ${hpValStr}  `, hpColor, VGA.BLACK);
+          cx += hpValStr.length + 4;
+
+          const mpBar = buildHudStatBarCells(mpInt, maxMp, 10);
+          const mpValStr = `${mpInt}/${maxMp}`;
+          const mpColor = mpFlash ? VGA.BRIGHT_CYAN : VGA.BRIGHT_BLUE;
+          const mpLabelColor = mpFlash ? VGA.BRIGHT_CYAN : VGA.BLUE;
+          screen.putText(cx, bb.y, 'MP:[', mpLabelColor, VGA.BLACK);
+          cx += 4;
+          screen.putText(cx, bb.y, mpBar, mpColor, VGA.BLACK);
+          cx += mpBar.length;
+          screen.putText(cx, bb.y, `] ${mpValStr}  `, mpColor, VGA.BLACK);
+          cx += mpValStr.length + 4;
+
+          const expPct = expNext > 0 ? clamp(Math.floor((expInt / expNext) * 100), 0, 99) : 0;
+          const expBar = buildHudStatBarCells(expInt, expNext, 10);
+          const expValStr = `${expPct}%`;
+          const expColor = expFlash ? VGA.YELLOW : VGA.BRIGHT_GREEN;
+          const expLabelColor = expFlash ? VGA.YELLOW : VGA.GREEN;
+          screen.putText(cx, bb.y, 'EXP:[', expLabelColor, VGA.BLACK);
+          cx += 5;
+          screen.putText(cx, bb.y, expBar, expColor, VGA.BLACK);
+          cx += expBar.length;
+          screen.putText(cx, bb.y, `] ${expValStr}`, expColor, VGA.BLACK);
+
+          // 3. Quick-slot bar: [1]-- ... [9]--
+          const qs = layout.quickSlots;
+          screen.fillRect(qs.x, qs.y, qs.w, qs.h, ' ', VGA.LIGHT_GRAY, VGA.BLACK);
+          let qx = qs.x + 1;
+          for (let i = 1; i <= 9; i++) {
+            if (qx + 5 > qs.x + qs.w) break;
+            screen.putText(qx, qs.y, `[${i}]`, VGA.LIGHT_GRAY, VGA.BLACK);
+            screen.putText(qx + 3, qs.y, '--', VGA.DARK_GRAY, VGA.BLACK);
+            qx += 6;
+          }
+
+          // 4 & 5. Optional Minimap + Chronicle overlays (toggled by Tab)
+          if (this.overlaysVisible) {
+            const mm = layout.minimap;
+            screen.drawBox(
+              mm.x,
+              mm.y,
+              mm.w,
+              mm.h,
+              DOS_THEME.borderFg,
+              DOS_THEME.panelBg,
+              'double',
+              'MINIMAP',
+              DOS_THEME.panelTitleFg,
+              false
+            );
+            this.drawMinimapStub(screen, mm);
+            this.drawChronicle(screen, layout.chronicle);
+          }
+
+          // 6. Active HUD modal dialog (Status / Journal)
+          for (let d = 0; d < this.dialogs.length; d++) {
+            const isTop = d === this.dialogs.length - 1;
+            this.dialogs[d].draw(screen, isTop ? this.cachedHitBoxes : [], isTop ? app.hoveredUiId : null, app);
+          }
+        }
+
+        if (app && app.uiHitBoxes) {
+          for (let i = 0; i < this.cachedHitBoxes.length; i++) {
+            app.uiHitBoxes.push(this.cachedHitBoxes[i]);
+          }
+        }
+        screen.blitTo(vctx, vw, vh, !needsRedraw);
+      }
+    }
+
+    // =========================================================================
     // 7. IN-CRT GAME SHELL, IN-CANVAS HUD / MENUS & FIXED-TIMESTEP LOOP
     // =========================================================================
     const PAUSE_MENU_ITEMS = [
+      { id: 'saveGame', label: 'Save game', kind: 'action', hint: '[Enter]' },
       { id: 'resolutionPreset', label: 'Resolution', kind: 'setting' },
       { id: 'aspectRatio', label: 'Aspect ratio', kind: 'setting' },
       { id: 'integerScaling', label: 'Integer scaling', kind: 'setting' },
@@ -5787,15 +8077,20 @@
         this.seedEditing = false;
         this.seedEditStr = '';
 
+        this.dosScreen = new DosScreen();
+        this.dosMenu = new DosMenu(this);
+        this.hud = new HudLayer();
+        this.bootTimer = 0;
+        this.wipeTimer = 0;
+        this.wipeDuration = 0.22;
+
         this.crtManaged = false;
         this.crtBridge = null;
 
         this.lastExploredPct = -1;
-        this.lastHudLv = -1;
-        this.lastHudKills = -1;
         this.debugOverview = false;
         this.debugEntities = false;
-        this.state = 'title';
+        this.state = 'boot';
         this.camX = 0;
         this.camY = 0;
         this.time = 0;
@@ -5816,15 +8111,20 @@
         this.initSeed(this.randomSeed());
         this.bindUi();
 
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('autostart') === '1') {
+        const fontPromise = this.dosScreen.loadFont();
+        const params = typeof window !== 'undefined' && window.location ? new URLSearchParams(window.location.search) : null;
+        if (params && params.get('autostart') === '1') {
           this.setState('playing');
         } else {
-          this.setState('title');
+          this.setState('boot');
+          fontPromise.catch(() => {});
         }
 
         const onViewportChange = () => {
           this.renderer.resize();
+          this.dosScreen.configureForViewport(this.renderer.viewW, this.renderer.viewH);
+          this.hud.screen.configureForViewport(this.renderer.viewW, this.renderer.viewH);
+          this.hud.dirty = true;
           if (this.map) {
             this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
           }
@@ -5843,6 +8143,9 @@
         this.crtBridge = bridge;
         this.renderer.crtManaged = true;
         this.renderer.resize();
+        this.dosScreen.configureForViewport(this.renderer.viewW, this.renderer.viewH);
+        this.hud.screen.configureForViewport(this.renderer.viewW, this.renderer.viewH);
+        this.hud.dirty = true;
         if (bridge && bridge.domElement) {
           this.input.attachElement(bridge.domElement);
         }
@@ -5872,10 +8175,9 @@
         this.seedEditing = false;
 
         this.lastExploredPct = -1;
-        this.lastHudLv = -1;
-        this.lastHudKills = -1;
         this.syncExploredHud();
         this.syncCombatHud();
+        if (this.hud) this.hud.dirty = true;
         if (this.state === 'dead') {
           this.setState('playing');
         }
@@ -5948,7 +8250,7 @@
 
       updateAimUi() {
         const ui = this.aimUi;
-        if (this.state !== 'playing' || !this.input.mouseHasMoved || !this.map || !this.player) {
+        if (this.state !== 'playing' || (this.hud && this.hud.hasDialog()) || !this.input.mouseHasMoved || !this.map || !this.player) {
           ui.showCrosshair = false;
           ui.showAimLine = false;
           ui.enemyHovered = false;
@@ -6010,9 +8312,7 @@
       }
 
       syncCombatHud() {
-        if (!this.player) return;
-        this.lastHudLv = this.player.level;
-        this.lastHudKills = this.player.kills;
+        if (this.hud) this.hud.dirty = true;
       }
 
       syncExploredHud() {
@@ -6026,6 +8326,11 @@
         this.settings = sanitizeSettings(next);
         saveSettings(this.settings);
         this.renderer.applySettings(this.settings, this.map);
+        this.dosScreen.configureForViewport(this.renderer.viewW, this.renderer.viewH);
+        if (this.hud) {
+          this.hud.screen.configureForViewport(this.renderer.viewW, this.renderer.viewH);
+          this.hud.dirty = true;
+        }
         if (this.map) {
           this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
         }
@@ -6076,14 +8381,260 @@
         } else if (item.id === 'crtOsd' && this.crtBridge) {
           this.setState('playing');
           this.crtBridge.toggleOsd();
+        } else if (item.id === 'saveGame') {
+          this.openSaveSlotDialog('save');
         } else if (item.id === 'resume') {
           this.setState('playing');
         } else if (item.id === 'regen') {
           this.initSeed(this.randomSeed());
           this.setState('playing');
         } else if (item.id === 'title') {
+          this.dosMenu.closeAllDialogs();
           this.setState('title');
         }
+      }
+
+      startGameWithSeed(seedNum = null, withWipe = true) {
+        const chosen = seedNum && seedNum > 0 ? seedNum : this.randomSeed();
+        this.initSeed(chosen);
+        this.dosMenu.closeAllDialogs();
+        if (withWipe) this.wipeTimer = this.wipeDuration;
+        this.setState('playing');
+      }
+
+      loadSavedGame(saveData) {
+        if (!saveData) return;
+        this.initSeed(saveData.seed);
+        const p = saveData.player;
+        this.player.x = p.x;
+        this.player.y = p.y;
+        this.player.level = p.level;
+        this.player.maxHp = p.maxHp;
+        this.player.hp = p.hp;
+        this.player.maxMana = p.maxMana;
+        this.player.mana = p.mana;
+        this.player.exp = p.exp;
+        this.player.expToNext = p.expToNext;
+        this.player.kills = p.kills;
+        this.player.activeSpellId = p.activeSpellId;
+        this.player.resolveCollisions(this.map);
+
+        if (saveData.explored && saveData.explored.length === this.map.explored.length) {
+          this.map.explored.set(saveData.explored);
+          let walkableExplored = 0;
+          for (let i = 0; i < this.map.explored.length; i++) {
+            if (this.map.explored[i] && this.map.tiles[i] === TILE.FLOOR) {
+              walkableExplored++;
+            }
+          }
+          this.map.exploredWalkableCount = walkableExplored;
+          this.map.markAllChunksDirty();
+        }
+
+        this.camX = this.player.x;
+        this.camY = this.player.y;
+        this.map.updateFogOfWar(this.player.x, this.player.y, true, this.getLightRadius());
+        this.syncExploredHud();
+        this.syncCombatHud();
+        this.dosMenu.closeAllDialogs();
+        this.wipeTimer = this.wipeDuration;
+        this.setState('playing');
+      }
+
+      openHelpDialog() {
+        this.dosMenu.pushDialog(new DosDialog({
+          kind: 'help',
+          title: 'Help',
+          statusHint: 'Enter / Esc Close',
+        }));
+      }
+
+      openCustomSeedDialog() {
+        this.dosMenu.pushDialog(new DosDialog({
+          kind: 'seed',
+          title: 'New Game',
+          seedStr: '',
+          focusIdx: 0,
+          statusHint: '0-9 Type Seed │ Tab Buttons │ Enter Start │ Esc Cancel',
+          onAction: (btnIdx, data) => {
+            if (btnIdx === 0) {
+              const parsed = parseInt((data.seedStr || '').replace(/\D/g, ''), 10);
+              this.startGameWithSeed(!Number.isNaN(parsed) && parsed > 0 ? parsed : null, true);
+            } else {
+              this.dosMenu.closeTopDialog();
+            }
+          },
+        }));
+      }
+
+      handleNewGameMenu() {
+        if (!SaveManager.hasAnySave()) {
+          this.startGameWithSeed(null, true);
+          return;
+        }
+        this.dosMenu.pushDialog(new DosDialog({
+          kind: 'confirm',
+          title: 'New Game',
+          lines: ['Start a new game?'],
+          buttons: ['Yes', 'No'],
+          allowSeed: true,
+          seedStr: '',
+          focusIdx: 1,
+          statusHint: '↑↓ Seed / Buttons │ ←→ Choose │ Enter Select │ Esc Cancel',
+          onAction: (btnIdx, data) => {
+            if (btnIdx === 0) {
+              const parsed = parseInt((data.seedStr || '').replace(/\D/g, ''), 10);
+              this.startGameWithSeed(!Number.isNaN(parsed) && parsed > 0 ? parsed : null, true);
+            } else {
+              this.dosMenu.closeTopDialog();
+            }
+          },
+        }));
+      }
+
+      openCorruptSaveDialog() {
+        this.dosMenu.pushDialog(new DosDialog({
+          kind: 'alert',
+          title: 'Error',
+          lines: ['Save file corrupted'],
+          statusHint: 'Enter / Esc Close',
+        }));
+      }
+
+      openSaveSlotDialog(mode) {
+        const dlg = new DosDialog({
+          kind: 'slots',
+          mode,
+          selectedSlot: 0,
+          slots: SaveManager.listSlots(),
+          focusIdx: 0,
+          statusHint: mode === 'save'
+            ? '↑↓ Choose │ Enter Save │ Del Delete │ Esc Cancel'
+            : '↑↓ Choose │ Enter Load │ Del Delete │ Esc Cancel',
+          onActivateSlot: (slotIdx) => {
+            if (mode === 'load') {
+              const res = SaveManager.loadSlot(slotIdx);
+              if (res.ok) {
+                this.loadSavedGame(res.data);
+              } else if (res.error === 'corrupt') {
+                this.openCorruptSaveDialog();
+              }
+            } else {
+              const current = SaveManager.listSlots()[slotIdx];
+              if (current && current.status !== 'empty') {
+                this.dosMenu.pushDialog(new DosDialog({
+                  kind: 'confirm',
+                  title: 'Overwrite',
+                  lines: [`Overwrite slot ${slotIdx + 1}?`],
+                  buttons: ['Yes', 'No'],
+                  focusIdx: 0,
+                  statusHint: '←→ Choose │ Enter Confirm │ Esc Cancel',
+                  onAction: (btnIdx) => {
+                    this.dosMenu.closeTopDialog();
+                    if (btnIdx === 0) {
+                      SaveManager.saveSlot(slotIdx, this.map, this.player, 1);
+                      dlg.data.slots = SaveManager.listSlots();
+                      this.dosMenu.closeTopDialog();
+                    }
+                  },
+                }));
+              } else {
+                SaveManager.saveSlot(slotIdx, this.map, this.player, 1);
+                dlg.data.slots = SaveManager.listSlots();
+                this.dosMenu.closeTopDialog();
+              }
+            }
+          },
+          onDeleteSlot: (slotIdx) => {
+            const current = dlg.data.slots[slotIdx];
+            if (!current || current.status === 'empty') return;
+            this.dosMenu.pushDialog(new DosDialog({
+              kind: 'confirm',
+              title: 'Delete Save',
+              lines: [`Delete save slot ${slotIdx + 1}?`],
+              buttons: ['Yes', 'No'],
+              focusIdx: 1,
+              statusHint: '←→ Choose │ Enter Confirm │ Esc Cancel',
+              onAction: (btnIdx) => {
+                this.dosMenu.closeTopDialog();
+                if (btnIdx === 0) {
+                  SaveManager.deleteSlot(slotIdx);
+                  dlg.data.slots = SaveManager.listSlots();
+                }
+              },
+            }));
+          },
+        });
+        this.dosMenu.pushDialog(dlg);
+      }
+
+      openOptionsDialog() {
+        const snapshotSettings = { ...this.settings };
+        const snapshotAge = this.crtBridge ? this.crtBridge.getAge() : 0;
+        const fieldIds = [
+          'resolutionPreset',
+          'aspectRatio',
+          'integerScaling',
+          'chromaticEnabled',
+          'glowMode',
+          'crtAge',
+          'crtDegauss',
+          'crtOsd',
+          'showDamageNumbers',
+          'screenShake',
+          'aimLine',
+          'showFps',
+        ];
+
+        this.dosMenu.pushDialog(new DosDialog({
+          kind: 'options',
+          focusIdx: 0,
+          statusHint: '↑↓ Field │ ←→/Space Value │ Tab OK/Cancel │ Enter Select │ Esc Revert',
+          onCycleField: (fieldIdx, dir) => {
+            const id = fieldIds[fieldIdx];
+            if (!id) return;
+            if (id === 'crtAge') {
+              if (this.crtBridge) {
+                const cur = Math.round(this.crtBridge.getAge() * 10);
+                const nextAge = clamp(cur + dir, 0, 10) / 10;
+                this.crtBridge.setAge(nextAge);
+              }
+              return;
+            }
+            if (id === 'crtDegauss') {
+              if (this.crtBridge) this.crtBridge.triggerDegauss();
+              return;
+            }
+            if (id === 'crtOsd') {
+              if (this.crtBridge) this.crtBridge.toggleOsd();
+              return;
+            }
+
+            const next = { ...this.settings };
+            if (id === 'resolutionPreset') {
+              const cur = RESOLUTION_PRESETS.indexOf(next.resolutionPreset);
+              next.resolutionPreset = RESOLUTION_PRESETS[(cur + dir + RESOLUTION_PRESETS.length) % RESOLUTION_PRESETS.length];
+            } else if (id === 'aspectRatio') {
+              const cur = ASPECT_RATIOS.indexOf(next.aspectRatio);
+              next.aspectRatio = ASPECT_RATIOS[(cur + dir + ASPECT_RATIOS.length) % ASPECT_RATIOS.length];
+            } else if (id === 'glowMode') {
+              const cur = GLOW_MODES.indexOf(next.glowMode);
+              next.glowMode = GLOW_MODES[(cur + dir + GLOW_MODES.length) % GLOW_MODES.length];
+            } else {
+              next[id] = !next[id];
+            }
+            this.applySettings(next);
+          },
+          onOk: () => {
+            saveSettings(this.settings);
+            this.dosMenu.closeTopDialog();
+          },
+          onCancel: () => {
+            this.applySettings(snapshotSettings);
+            if (this.crtBridge) this.crtBridge.setAge(snapshotAge);
+            this.dosMenu.closeTopDialog();
+          },
+        }));
       }
 
       toggleFullscreen() {
@@ -6098,15 +8649,35 @@
         } catch {}
       }
 
+      toggleHudDialog(kind, title) {
+        const top = this.hud.topDialog();
+        if (top && top.kind === kind) {
+          this.hud.closeTopDialog();
+        } else {
+          this.hud.dialogs.length = 0;
+          this.hud.pushDialog(new DosDialog({ kind, title }));
+          this.input.clear();
+          this.hoveredUiId = null;
+        }
+      }
+
       setState(nextState) {
         this.state = nextState;
-        document.body.dataset.state = nextState;
+        if (nextState !== 'playing' && this.hud) {
+          this.hud.closeAllDialogs();
+        }
+        if (typeof document !== 'undefined' && document.body) {
+          document.body.dataset.state = nextState;
+          if (nextState !== 'playing') {
+            document.body.dataset.cursorHidden = 'false';
+          }
+        }
         this.input.clear();
         this.accumulator = 0;
         this.seedEditing = false;
         this.hoveredUiId = null;
-        if (nextState !== 'playing') {
-          document.body.dataset.cursorHidden = 'false';
+        if (nextState === 'boot') {
+          this.bootTimer = 0;
         }
       }
 
@@ -6126,30 +8697,11 @@
           this.seedEditing = false;
           return false;
         }
-        if (hit.id === 'hud-menu') {
-          if (this.state !== 'dead') {
-            this.setState(this.state === 'paused' ? 'playing' : 'paused');
-          }
-          return true;
+        if (this.state === 'title' || (this.state === 'paused' && this.dosMenu.hasDialog())) {
+          return this.dosMenu.handleClick(hit);
         }
-        if (hit.id === 'hud-regen') {
-          this.initSeed(this.randomSeed());
-          if (this.state !== 'title') this.setState('playing');
-          return true;
-        }
-        if (hit.id === 'spell') {
-          const def = SPELL_TYPE_LIST[hit.meta];
-          if (def && this.player) {
-            this.player.activeSpellId = def.id;
-            if (def.labelTemplate) {
-              this.entities.spawnFloatTemplate(this.player.x, this.player.y - 0.95, def.labelTemplate, def.projColorId, 0.75);
-            }
-          }
-          return true;
-        }
-        if (hit.id === 'title-start') {
-          this.setState('playing');
-          return true;
+        if (this.state === 'playing' && this.hud.hasDialog()) {
+          return this.hud.topDialog().handleClick(hit, this.hud);
         }
         if (hit.id === 'death-respawn') {
           if (this.state === 'dead') this.respawn();
@@ -6177,8 +8729,45 @@
       }
 
       bindUi() {
-        this.input.onStart = () => {
-          if (this.state === 'title') this.setState('playing');
+        this.input.onUiKey = (e) => {
+          // Never block F10 (CRT hardware OSD)
+          if (e.key === 'F10' || e.code === 'F10') return false;
+          if (this.state === 'boot') {
+            if (e.key === 'Enter' || e.key === ' ') {
+              if (this.dosScreen.fontReady) this.setState('title');
+            }
+            return true;
+          }
+          if (this.state === 'dos') {
+            return this.dosMenu.handleDosShellKey(e);
+          }
+          if (this.state === 'title') {
+            return this.dosMenu.handleMainMenuKey(e);
+          }
+          if (this.state === 'paused' && this.dosMenu.hasDialog()) {
+            return this.dosMenu.topDialog().handleKey(e, this.dosMenu, this);
+          }
+          if (this.state === 'playing') {
+            if (e.key === 'Tab' || e.code === 'Tab') {
+              if (!this.hud.hasDialog() && !e.repeat) {
+                this.hud.toggleOverlays();
+              }
+              return true;
+            }
+            if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && (e.code === 'KeyC' || e.key === 'c' || e.key === 'C')) {
+              this.toggleHudDialog('status', 'Character Status');
+              return true;
+            }
+            if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && (e.code === 'KeyJ' || e.key === 'j' || e.key === 'J')) {
+              this.toggleHudDialog('journal', 'Journal');
+              return true;
+            }
+            if (this.hud.hasDialog()) {
+              if (e.key === 'F3' || e.code === 'F3' || e.key === 'F4' || e.code === 'F4') return false;
+              return this.hud.topDialog().handleKey(e, this.hud, this);
+            }
+          }
+          return false;
         };
         this.input.onRespawn = () => {
           if (this.state === 'dead') this.respawn();
@@ -6298,13 +8887,19 @@
           }
           const hit = this.findHitBox(mapped.vx, mapped.vy);
           this.hoveredUiId = hit ? (hit.id + (hit.meta !== undefined ? ':' + hit.meta : '')) : null;
-          if (hit && hit.id === 'menu-item' && this.state === 'paused') {
+          if (hit && hit.id === 'menu-item' && this.state === 'paused' && !this.dosMenu.hasDialog()) {
             this.selectedMenuIdx = hit.meta;
+          } else if (hit && hit.id === 'dos-menu' && this.state === 'title' && !this.dosMenu.hasDialog()) {
+            this.dosMenu.selectedIdx = hit.meta;
           }
         };
         this.input.onRawMouseDown = (e) => {
           const mapped = this.clientToVirtual(e.clientX, e.clientY);
           if (!mapped.inside) return true;
+          if (this.state === 'playing' && this.hud.hasDialog()) {
+            if (e.button === 0) this.handleInScreenClick(mapped.vx, mapped.vy);
+            return true;
+          }
           if (e.button === 0 && this.handleInScreenClick(mapped.vx, mapped.vy)) {
             return true;
           }
@@ -6315,221 +8910,51 @@
       drawInScreenUi(vctx, vw, vh) {
         this.uiHitBoxes.length = 0;
 
-        if (this.state !== 'title') {
-          this.drawInScreenTopBar(vctx, vw, vh);
-          this.drawInScreenSpellBar(vctx, vw, vh);
+        if (this.state === 'boot') {
+          this.dosScreen.configureForViewport(vw, vh);
+          this.dosMenu.drawBoot(this.dosScreen, this.time);
+          this.dosScreen.blitTo(vctx, vw, vh);
+          return;
         }
 
         if (this.state === 'title') {
-          this.drawInScreenTitle(vctx, vw, vh);
-        } else if (this.state === 'paused') {
-          this.drawInScreenPauseMenu(vctx, vw, vh);
+          this.dosScreen.configureForViewport(vw, vh);
+          this.dosMenu.drawMainMenu(this.dosScreen, this.uiHitBoxes, this.hoveredUiId, this.time);
+          this.dosScreen.blitTo(vctx, vw, vh);
+          return;
+        }
+
+        if (this.state === 'dos') {
+          this.dosScreen.configureForViewport(vw, vh);
+          this.dosMenu.drawDosShell(this.dosScreen, this.time);
+          this.dosScreen.blitTo(vctx, vw, vh);
+          return;
+        }
+
+        if (this.state === 'playing' || this.state === 'paused' || this.state === 'dead') {
+          this.hud.draw(vctx, vw, vh, this);
+        }
+
+        if (this.state === 'paused') {
+          if (this.dosMenu.hasDialog()) {
+            this.dosScreen.configureForViewport(vw, vh);
+            this.dosMenu.drawBackground(this.dosScreen, 0, this.dosScreen.rows - 1);
+            for (let d = 0; d < this.dosMenu.dialogs.length; d++) {
+              const isTop = d === this.dosMenu.dialogs.length - 1;
+              this.dosMenu.dialogs[d].draw(this.dosScreen, isTop ? this.uiHitBoxes : [], isTop ? this.hoveredUiId : null, this);
+            }
+            this.dosScreen.blitTo(vctx, vw, vh);
+          } else {
+            this.drawInScreenPauseMenu(vctx, vw, vh);
+          }
         } else if (this.state === 'dead') {
           this.drawInScreenDeathScreen(vctx, vw, vh);
         }
-      }
 
-      drawInScreenTopBar(vctx, vw, vh) {
-        const barH = clamp(Math.round(vh * 0.044), 22, 28);
-        const fontPx = clamp(Math.round(barH * 0.52), 10, 14);
-        vctx.save();
-        vctx.fillStyle = 'rgba(0, 0, 0, 0.90)';
-        vctx.fillRect(0, 0, vw, barH);
-        vctx.fillStyle = 'rgba(255, 154, 31, 0.34)';
-        vctx.fillRect(0, barH - 1, vw, 1);
-
-        vctx.font = `700 ${fontPx}px ${FONT_STACK}`;
-        vctx.textBaseline = 'middle';
-        const cy = Math.round(barH * 0.5);
-
-        // [Esc:Menu] button
-        const menuLabel = '[Esc:Menu]';
-        const menuW = Math.ceil(vctx.measureText(menuLabel).width) + 10;
-        const menuHover = this.hoveredUiId === 'hud-menu';
-        vctx.fillStyle = menuHover ? '#ffffff' : '#3dff5c';
-        vctx.textAlign = 'left';
-        vctx.fillText(menuLabel, 8, cy);
-        this.uiHitBoxes.push({ id: 'hud-menu', x: 4, y: 0, w: menuW, h: barH });
-
-        let leftX = 12 + menuW;
-        const lvTxt = `Lv:1-1`;
-        vctx.fillStyle = '#f2f4f8';
-        vctx.fillText(lvTxt, leftX, cy);
-        leftX += vctx.measureText(lvTxt).width + 4;
-
-        if (vw >= 620) {
-          vctx.fillStyle = '#ff9a1f';
-          vctx.fillText('->Explore', leftX, cy);
+        if (this.wipeTimer > 0) {
+          const progress = 1 - (this.wipeTimer / this.wipeDuration);
+          this.dosMenu.drawWipeToVirtual(vctx, this.dosScreen, vw, vh, progress);
         }
-
-        // Right group: Explored, Seed [R], Lv, Kills
-        vctx.textAlign = 'right';
-        let rx = vw - 8;
-
-        const killsTxt = `Kills:${this.player ? this.player.kills : 0}`;
-        vctx.fillStyle = '#ff9a1f';
-        vctx.fillText(killsTxt, rx, cy);
-        rx -= vctx.measureText(killsTxt).width + 12;
-
-        const plvTxt = `Lv:${this.player ? this.player.level : 1}`;
-        vctx.fillStyle = '#3dff5c';
-        vctx.fillText(plvTxt, rx, cy);
-        rx -= vctx.measureText(plvTxt).width + 12;
-
-        const rBtnTxt = '[R]';
-        const rBtnW = Math.ceil(vctx.measureText(rBtnTxt).width) + 6;
-        const rHover = this.hoveredUiId === 'hud-regen';
-        vctx.fillStyle = rHover ? '#ffe066' : '#ff9a1f';
-        vctx.fillText(rBtnTxt, rx, cy);
-        this.uiHitBoxes.push({ id: 'hud-regen', x: rx - rBtnW, y: 0, w: rBtnW + 4, h: barH });
-        rx -= rBtnW + 4;
-
-        const seedTxt = `Seed:${this.map ? this.map.seed : 0}`;
-        vctx.fillStyle = '#c2b3ff';
-        vctx.fillText(seedTxt, rx, cy);
-        rx -= vctx.measureText(seedTxt).width + 12;
-
-        const expTxt = `Exp:${this.lastExploredPct >= 0 ? this.lastExploredPct : 0}%`;
-        vctx.fillStyle = '#f2f4f8';
-        vctx.fillText(expTxt, rx, cy);
-        rx -= vctx.measureText(expTxt).width + 10;
-
-        // Center FPS pill when enabled and room allows
-        if (this.settings.showFps && vw >= 600) {
-          const fpsTxt = `FPS:${this.displayFps} ${this.displayFrameMs.toFixed(1)}ms`;
-          const fw = Math.ceil(vctx.measureText(fpsTxt).width) + 12;
-          const fx = Math.round(vw * 0.45 - fw * 0.5);
-          if (fx > leftX + 60 && fx + fw < rx - 6) {
-            vctx.fillStyle = 'rgba(14, 24, 34, 0.85)';
-            vctx.fillRect(fx, 3, fw, barH - 6);
-            vctx.strokeStyle = 'rgba(142, 230, 255, 0.35)';
-            vctx.lineWidth = 1;
-            vctx.strokeRect(fx + 0.5, 3.5, fw - 1, barH - 7);
-            vctx.textAlign = 'center';
-            vctx.fillStyle = '#8ee6ff';
-            vctx.fillText(fpsTxt, fx + fw * 0.5, cy);
-          }
-        }
-        vctx.restore();
-      }
-
-      drawInScreenSpellBar(vctx, vw, vh) {
-        if (!this.player) return;
-        const fontPx = clamp(Math.round(vh / 52), 10, 14);
-        const padX = 8;
-        const boxH = fontPx + 10;
-        const margin = clamp(Math.round(vh * 0.018), 8, 16);
-
-        vctx.save();
-        vctx.font = `700 ${fontPx}px ${FONT_STACK}`;
-        vctx.textBaseline = 'middle';
-        vctx.textAlign = 'center';
-
-        const gap = 6;
-        const widths = [];
-        let totalW = 0;
-        for (let i = 0; i < SPELL_TYPE_LIST.length; i++) {
-          const s = SPELL_TYPE_LIST[i];
-          const label = `[${i + 1}]${s.name}`;
-          const w = Math.ceil(vctx.measureText(label).width) + padX * 2;
-          widths.push(w);
-          totalW += w + (i > 0 ? gap : 0);
-        }
-
-        let x = vw - margin - totalW;
-        const y = vh - margin - boxH;
-        const spellColors = ['#66f7ff', '#ff8428', '#6ef7d8', '#3dff5c'];
-
-        for (let i = 0; i < SPELL_TYPE_LIST.length; i++) {
-          const s = SPELL_TYPE_LIST[i];
-          const w = widths[i];
-          const active = this.player.activeSpellId === s.id;
-          const hovered = this.hoveredUiId === `spell:${i}`;
-          const col = spellColors[i] || '#66f7ff';
-
-          vctx.fillStyle = active ? 'rgba(18, 22, 36, 0.92)' : 'rgba(5, 5, 9, 0.80)';
-          vctx.fillRect(x, y, w, boxH);
-          vctx.strokeStyle = active || hovered ? col : 'rgba(124, 130, 152, 0.45)';
-          vctx.lineWidth = active ? 1.5 : 1;
-          vctx.strokeRect(x + 0.5, y + 0.5, w - 1, boxH - 1);
-
-          vctx.fillStyle = active || hovered ? col : '#9da4ba';
-          vctx.fillText(`[${i + 1}]${s.name}`, x + w * 0.5, y + boxH * 0.5 + 0.5);
-          this.uiHitBoxes.push({ id: 'spell', meta: i, x, y, w, h: boxH });
-          x += w + gap;
-        }
-        vctx.restore();
-      }
-
-      drawInScreenTitle(vctx, vw, vh) {
-        const panelW = Math.min(480, vw - 36);
-        const panelH = Math.min(286, vh - 36);
-        const px = Math.round((vw - panelW) * 0.5);
-        const py = Math.round((vh - panelH) * 0.5);
-
-        vctx.save();
-        vctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
-        vctx.fillRect(0, 0, vw, vh);
-
-        vctx.fillStyle = 'rgba(6, 5, 10, 0.94)';
-        vctx.fillRect(px, py, panelW, panelH);
-        vctx.strokeStyle = 'rgba(255, 154, 31, 0.78)';
-        vctx.lineWidth = 1.5;
-        vctx.strokeRect(px + 0.5, py + 0.5, panelW - 1, panelH - 1);
-
-        // Inner dashed accent frame
-        const lx = px + 22;
-        const ly = py + 18;
-        const lw = panelW - 44;
-        const lh = 94;
-        vctx.save();
-        vctx.setLineDash([6, 4]);
-        vctx.strokeStyle = '#ff9a1f';
-        vctx.lineWidth = 1.2;
-        vctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
-        vctx.restore();
-
-        vctx.textAlign = 'center';
-        vctx.textBaseline = 'middle';
-
-        vctx.font = `700 13px ${FONT_STACK}`;
-        vctx.fillStyle = '#ff9a1f';
-        vctx.fillText('+== 2.5D ASCII ROGUELIKE ==+', vw * 0.5, ly + 20);
-
-        vctx.font = `700 34px ${FONT_STACK}`;
-        vctx.fillStyle = '#3dff5c';
-        vctx.fillText('C R Y P T', vw * 0.5, ly + 53);
-
-        vctx.font = `700 11px ${FONT_STACK}`;
-        vctx.fillStyle = '#8b6fe8';
-        vctx.fillText('#=#=# EXTRUDED GLYPH DEPTH #=#=#', vw * 0.5, ly + 80);
-
-        vctx.font = `500 12px ${FONT_STACK}`;
-        vctx.fillStyle = '#9aa1b8';
-        vctx.fillText('Procedural dungeon · 2.5D occluded walls · Fog of war', vw * 0.5, ly + lh + 24);
-
-        // Enter Dungeon CTA button
-        const btnW = lw;
-        const btnH = 44;
-        const bx = lx;
-        const by = ly + lh + 48;
-        const hover = this.hoveredUiId === 'title-start';
-        vctx.fillStyle = hover ? '#3dff5c' : 'rgba(61, 255, 92, 0.12)';
-        vctx.fillRect(bx, by, btnW, btnH);
-        vctx.strokeStyle = '#3dff5c';
-        vctx.lineWidth = 1.5;
-        vctx.strokeRect(bx + 0.5, by + 0.5, btnW - 1, btnH - 1);
-        vctx.font = `700 15px ${FONT_STACK}`;
-        vctx.fillStyle = hover ? '#000000' : '#3dff5c';
-        vctx.fillText('[ Enter / Space ] Enter Dungeon', vw * 0.5, by + btnH * 0.5);
-        this.uiHitBoxes.push({ id: 'title-start', x: bx, y: by, w: btnW, h: btnH });
-
-        vctx.font = `600 11px ${FONT_STACK}`;
-        vctx.fillStyle = '#9aa1b8';
-        vctx.fillText('WASD Move · Click/Space Knife · R-Click/Q Spark · 1-4 Spell', vw * 0.5, by + btnH + 26);
-        vctx.fillStyle = '#ff9a1f';
-        vctx.fillText('Esc Game Menu · R New Seed · F10 CRT Hardware OSD', vw * 0.5, by + btnH + 44);
-        vctx.restore();
       }
 
       drawInScreenPauseMenu(vctx, vw, vh) {
@@ -6692,7 +9117,18 @@
         const dt = clamp(rawDt, 0, 0.05);
         this.time += dt;
 
-        if (this.state === 'playing') {
+        if (this.state === 'boot') {
+          this.bootTimer += dt;
+          if (this.bootTimer >= 1.0 && this.dosScreen.fontReady) {
+            this.setState('title');
+          }
+        }
+
+        if (this.wipeTimer > 0) {
+          this.wipeTimer = Math.max(0, this.wipeTimer - dt);
+        }
+
+        if (this.state === 'playing' && !this.hud.hasDialog()) {
           this.accumulator = Math.min(this.accumulator + dt, FIXED_DT * 4);
           const move = this.input.getMoveVector();
           const lightRadius = this.getLightRadius();
@@ -6726,16 +9162,14 @@
           const alpha = 1 - Math.exp(-CAMERA_LERP_RATE * dt);
           this.camX += (this.player.x - this.camX) * alpha;
           this.camY += (this.player.y - this.camY) * alpha;
-        } else if (this.state === 'title') {
-          this.camX = this.player.x + Math.sin(this.time * 0.45) * 3.5;
-          this.camY = this.player.y + Math.cos(this.time * 0.35) * 2.2;
         }
 
         const aimUi = this.updateAimUi();
+        const showWorldHud = this.state === 'playing' || this.state === 'paused' || this.state === 'dead';
         this.renderer.render(
           this.map, this.player, this.entities,
           this.camX, this.camY, this.time,
-          this.debugOverview, this.debugEntities, this.state !== 'title', aimUi
+          this.debugOverview, this.debugEntities, showWorldHud, aimUi
         );
 
         this.fpsSamples++;
@@ -6815,6 +9249,16 @@
       globalThis.__TEST_EXPORTS__.ENEMY_WALL_PEEK_RADIUS_PX = ENEMY_WALL_PEEK_RADIUS_PX;
       globalThis.__TEST_EXPORTS__.InputManager = InputManager;
       globalThis.__TEST_EXPORTS__.AsciiRenderer = AsciiRenderer;
+      globalThis.__TEST_EXPORTS__.DOS_COLORS = DOS_COLORS;
+      globalThis.__TEST_EXPORTS__.VGA = VGA;
+      globalThis.__TEST_EXPORTS__.DOS_THEME = DOS_THEME;
+      globalThis.__TEST_EXPORTS__.DosScreen = DosScreen;
+      globalThis.__TEST_EXPORTS__.DosDialog = DosDialog;
+      globalThis.__TEST_EXPORTS__.DosMenu = DosMenu;
+      globalThis.__TEST_EXPORTS__.computeHudLayout = computeHudLayout;
+      globalThis.__TEST_EXPORTS__.buildHudStatBarCells = buildHudStatBarCells;
+      globalThis.__TEST_EXPORTS__.HudLayer = HudLayer;
+      globalThis.__TEST_EXPORTS__.SaveManager = SaveManager;
       globalThis.__TEST_EXPORTS__.GameApp = GameApp;
     } else {
       window.__GAME__ = new GameApp();

@@ -40,12 +40,26 @@ function loadGameClasses() {
           getContext() {
             const self = this;
             return {
+              imageSmoothingEnabled: false,
+              fillStyle: '#000000',
+              font: '',
+              textBaseline: 'top',
+              textAlign: 'left',
               createImageData(w: number, h: number) {
                 return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
               },
               putImageData(img: any) {
                 self._lastImageData = img;
               },
+              clearRect() {},
+              fillRect() {},
+              fillText() {},
+              drawImage() {},
+              save() {},
+              restore() {},
+              beginPath() {},
+              rect() {},
+              clip() {},
             };
           },
         };
@@ -103,6 +117,16 @@ const {
   PLAYER_WALL_PEEK_RADIUS_PX,
   ENEMY_WALL_PEEK_RADIUS_PX,
   AsciiRenderer,
+  DOS_COLORS,
+  VGA,
+  DOS_THEME,
+  DosScreen,
+  DosDialog,
+  DosMenu,
+  computeHudLayout,
+  buildHudStatBarCells,
+  HudLayer,
+  SaveManager,
 } = loadGameClasses();
 
 test('seeded 140x100 architectural dungeon is deterministic with varied wall styles, heights, torches, and centerpiece', () => {
@@ -351,7 +375,7 @@ test('virtual resolution presets, aspect ratio, integer scaling, color LUT, and 
   });
   assert.equal(sanitized.resolutionPreset, '800x600');
   assert.equal(sanitized.glowMode, 'high');
-  assert.equal(sanitized.crtEnabled, false);
+  assert.equal(sanitized.crtEnabled, true);
   assert.equal(sanitized.showDamageNumbers, false);
   assert.equal(sanitized.screenShake, false);
   assert.equal(DEFAULT_SETTINGS.showDamageNumbers, true);
@@ -954,5 +978,324 @@ test('occluded player and spell-distance-close enemies behind walls are visible 
   assert.equal(fakeRenderer.vctx.drawImageCalls.filter((c: any) => c.img === pMask).length, 0);
 });
 
+test('fog RLE encode/decode round-trips arbitrary and real dungeon explored arrays and rejects corrupt data', () => {
+  const len = MAP_W * MAP_H;
+  const allZero = new Uint8Array(len);
+  const decZero = SaveManager.decodeFogRle(SaveManager.encodeFogRle(allZero), len);
+  assert.deepEqual(Array.from(decZero), Array.from(allZero));
 
+  const allOne = new Uint8Array(len).fill(1);
+  const decOne = SaveManager.decodeFogRle(SaveManager.encodeFogRle(allOne), len);
+  assert.deepEqual(Array.from(decOne), Array.from(allOne));
+
+  const map = new DungeonMap(MAP_W, MAP_H, 48291);
+  map.updateFogOfWar(map.spawn.x, map.spawn.y, true, 11.5);
+  map.updateFogOfWar(map.spawn.x + 5, map.spawn.y, false, 11.5);
+  const encoded = SaveManager.encodeFogRle(map.explored);
+  assert.ok(encoded.length < 1200, `Expected compact RLE+base64 output, got ${encoded.length} chars`);
+  const decoded = SaveManager.decodeFogRle(encoded, len);
+  assert.deepEqual(Array.from(decoded), Array.from(map.explored));
+
+  // Alternating runs test
+  const alt = new Uint8Array(len);
+  for (let i = 0; i < len; i++) alt[i] = i % 3 === 0 ? 1 : 0;
+  assert.deepEqual(Array.from(SaveManager.decodeFogRle(SaveManager.encodeFogRle(alt), len)), Array.from(alt));
+
+  // Corrupt RLE inputs throw cleanly
+  assert.throws(() => SaveManager.decodeFogRle('', len));
+  assert.throws(() => SaveManager.decodeFogRle('!!!not-base64!!!', len));
+  assert.throws(() => SaveManager.decodeFogRle(encoded, len + 5));
+});
+
+test('SaveManager serialize/deserialize, 3-slot storage, delete, and corrupt save handling', () => {
+  const mem = new Map<string, string>();
+  const mockStorage = {
+    getItem(k: string) { return mem.has(k) ? mem.get(k)! : null; },
+    setItem(k: string, v: string) { mem.set(k, v); },
+  };
+
+  assert.equal(SaveManager.hasAnySave(MAP_W * MAP_H, mockStorage), false);
+
+  const map = new DungeonMap(MAP_W, MAP_H, 77321);
+  map.updateFogOfWar(map.spawn.x, map.spawn.y, true, 12);
+  const player = new Player(map.spawn.x + 1.5, map.spawn.y - 0.5);
+  player.level = 7;
+  player.maxHp = 190;
+  player.hp = 142;
+  player.maxMana = 98;
+  player.mana = 64;
+  player.exp = 210;
+  player.kills = 42;
+  player.activeSpellId = 2;
+
+  const savedOk = SaveManager.saveSlot(1, map, player, 1, mockStorage);
+  assert.equal(savedOk, true);
+  assert.equal(SaveManager.hasAnySave(MAP_W * MAP_H, mockStorage), true);
+
+  const slots = SaveManager.listSlots(MAP_W * MAP_H, mockStorage);
+  assert.equal(slots.length, 3);
+  assert.equal(slots[0].status, 'empty');
+  assert.equal(slots[1].status, 'valid');
+  assert.equal(slots[2].status, 'empty');
+
+  const loaded = SaveManager.loadSlot(1, MAP_W * MAP_H, mockStorage);
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.data.seed, map.seed);
+  assert.equal(loaded.data.floor, 1);
+  assert.equal(loaded.data.player.level, 7);
+  assert.equal(loaded.data.player.hp, 142);
+  assert.equal(loaded.data.player.kills, 42);
+  assert.equal(loaded.data.player.activeSpellId, 2);
+  assert.deepEqual(Array.from(loaded.data.explored), Array.from(map.explored));
+
+  // Corrupt slot payload does not crash and reports corrupt
+  const raw = JSON.parse(mockStorage.getItem('crypt25d_saves_v1')!);
+  raw.slots[2] = { version: 1, seed: 123, timestamp: 1000, player: { x: 1 }, explored: 'bad' };
+  mockStorage.setItem('crypt25d_saves_v1', JSON.stringify(raw));
+  const corruptRes = SaveManager.loadSlot(2, MAP_W * MAP_H, mockStorage);
+  assert.equal(corruptRes.ok, false);
+  assert.equal(corruptRes.error, 'corrupt');
+
+  // Corrupt JSON root does not crash
+  mockStorage.setItem('crypt25d_saves_v1', '{broken-json');
+  assert.equal(SaveManager.hasAnySave(MAP_W * MAP_H, mockStorage), false);
+  const rootCorrupt = SaveManager.loadSlot(0, MAP_W * MAP_H, mockStorage);
+  assert.equal(rootCorrupt.ok, false);
+  assert.equal(rootCorrupt.error, 'corrupt');
+
+  // Delete slot works
+  SaveManager.saveSlot(0, map, player, 1, mockStorage);
+  assert.equal(SaveManager.hasAnySave(MAP_W * MAP_H, mockStorage), true);
+  SaveManager.deleteSlot(0, mockStorage);
+  assert.equal(SaveManager.hasAnySave(MAP_W * MAP_H, mockStorage), false);
+});
+
+test('DOS_COLORS, DOS_THEME, and DosScreen dynamic full-canvas grid work across all presets without letterboxing', () => {
+  assert.equal(DOS_COLORS.length, 16);
+  assert.equal(DOS_COLORS[0], '#000000');
+  assert.equal(DOS_COLORS[4], '#AA0000');
+  assert.equal(DOS_COLORS[8], '#555555');
+  assert.equal(DOS_COLORS[14], '#FFFF55');
+  assert.equal(DOS_COLORS[15], '#FFFFFF');
+
+  // Verify DOS_THEME uses only 16 VGA color indices and dark-fantasy palette
+  assert.equal(DOS_THEME.bgBg, 0);
+  assert.equal(DOS_THEME.bgFg, 8);
+  assert.equal(DOS_THEME.titleBarBg, 4);
+  assert.equal(DOS_THEME.statusBarBg, 8);
+  assert.equal(DOS_THEME.statusBarKeyFg, 14);
+  assert.equal(DOS_THEME.panelBg, 0);
+  assert.equal(DOS_THEME.borderFg, 4);
+
+  const screen = new DosScreen();
+  // Dark gray (8) background must be preserved, not masked to black
+  screen.setCell(0, 0, ' ', 7, 8);
+  assert.equal(screen.bg[0], 8);
+
+  const b640 = screen.computeBlitRect(640, 480);
+  assert.equal(screen.cols, 80);
+  assert.equal(screen.rows, 30);
+  assert.equal(b640.scale, 1);
+  assert.equal(b640.dstX, 0);
+  assert.equal(b640.dstY, 0);
+  assert.equal(b640.dstW, 640);
+  assert.equal(b640.dstH, 480);
+
+  const b800 = screen.computeBlitRect(800, 600);
+  assert.equal(screen.cols, 100);
+  assert.equal(screen.rows, 37);
+  assert.equal(b800.scale, 1);
+  assert.equal(b800.dstX, 0);
+  assert.equal(b800.dstY, 0);
+  assert.equal(b800.dstW, 800);
+  assert.equal(b800.dstH, 592);
+
+  const b800Wide = screen.computeBlitRect(800, 450);
+  assert.equal(screen.cols, 100);
+  assert.equal(screen.rows, 28);
+  assert.equal(b800Wide.scale, 1);
+
+  const b1024 = screen.computeBlitRect(1024, 768);
+  assert.equal(screen.cols, 128);
+  assert.equal(screen.rows, 48);
+  assert.equal(b1024.scale, 1);
+
+  const b1280 = screen.computeBlitRect(1280, 960);
+  assert.equal(screen.cols, 80);
+  assert.equal(screen.rows, 30);
+  assert.equal(b1280.scale, 2);
+  assert.equal(b1280.dstW, 1280);
+  assert.equal(b1280.dstH, 960);
+
+  const b1920 = screen.computeBlitRect(1920, 1080);
+  assert.equal(screen.cols, 120);
+  assert.equal(screen.rows, 33);
+  assert.equal(b1920.scale, 2);
+
+  // Small 16:9 preset (640x360) still maintains >= 80x25 grid and covers edge-to-edge
+  const b640Wide = screen.computeBlitRect(640, 360);
+  assert.equal(screen.cols, 80);
+  assert.equal(screen.rows, 25);
+  assert.equal(b640Wide.dstW, 640);
+  assert.equal(b640Wide.dstH, 360);
+
+  // Options dialog omits crtEnabled toggle
+  const optsDlg = new DosDialog({ kind: 'options' });
+  const hits: any[] = [];
+  optsDlg.drawOptionsDialog(screen, hits, null, { settings: { ...DEFAULT_SETTINGS }, crtBridge: null });
+  const ids = optsDlg.data.items.filter((it: any) => it.id).map((it: any) => it.id);
+  assert.equal(ids.includes('crtEnabled'), false);
+  assert.equal(ids.length, 12);
+});
+
+test('computeHudLayout enforces 1-cell CRT safe inset, hides chronicle below 24 rows, and prevents overlaps across all presets', () => {
+  const presets = [
+    { name: '640x480', cols: 80, rows: 30, expectChron: true },
+    { name: '640x360', cols: 80, rows: 22, expectChron: false },
+    { name: '800x600', cols: 100, rows: 37, expectChron: true },
+    { name: '800x450', cols: 100, rows: 28, expectChron: true },
+    { name: '1024x768', cols: 128, rows: 48, expectChron: true },
+    { name: '1280x960@2x', cols: 80, rows: 30, expectChron: true },
+    { name: 'min-80x20', cols: 80, rows: 20, expectChron: false },
+  ];
+
+  const rectsOverlap = (a: any, b: any) =>
+    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+  for (const p of presets) {
+    const layout = computeHudLayout(p.cols, p.rows);
+    assert.equal(layout.chronicle.visible, p.expectChron, `${p.name} chronicle visibility`);
+
+    const activeRects = [layout.titleBar, layout.bottomBar, layout.quickSlots, layout.minimap];
+    if (layout.chronicle.visible) activeRects.push(layout.chronicle);
+
+    for (const r of activeRects) {
+      assert.ok(r.x >= 1, `${p.name} rect x=${r.x} must respect 1-cell left safe inset`);
+      assert.ok(r.y >= 1, `${p.name} rect y=${r.y} must respect 1-cell top safe inset`);
+      assert.ok(r.x + r.w <= p.cols - 1, `${p.name} rect right=${r.x + r.w} must respect 1-cell right safe inset`);
+      assert.ok(r.y + r.h <= p.rows - 1, `${p.name} rect bottom=${r.y + r.h} must respect 1-cell bottom safe inset`);
+    }
+
+    for (let i = 0; i < activeRects.length; i++) {
+      for (let j = i + 1; j < activeRects.length; j++) {
+        assert.equal(rectsOverlap(activeRects[i], activeRects[j]), false, `${p.name} HUD elements ${i} and ${j} must not overlap`);
+      }
+    }
+
+    assert.equal(layout.quickSlots.y, layout.bottomBar.y + 1);
+    assert.equal(layout.minimap.y, layout.titleBar.y + 2);
+    assert.equal(layout.minimap.x + layout.minimap.w, p.cols - 2);
+    if (layout.chronicle.visible) {
+      assert.equal(layout.chronicle.y + layout.chronicle.h, layout.bottomBar.y);
+      assert.equal(layout.chronicle.lines, 4);
+    }
+  }
+});
+
+test('HudLayer uses transparent non-stretched DosScreen, partial bar glyphs, chronicle ring buffer, and status/journal dialogs', () => {
+  assert.equal(buildHudStatBarCells(52, 52, 10), '██████████');
+  assert.equal(buildHudStatBarCells(0, 30, 10), '░░░░░░░░░░');
+  assert.equal(buildHudStatBarCells(29, 52, 10), '█████▓░░░░');
+  assert.equal(buildHudStatBarCells(27, 52, 10), '█████▒░░░░');
+
+  const hud = new HudLayer();
+  assert.equal(hud.screen.transparentBg, true);
+  assert.equal(hud.screen.allowStretch, false);
+  assert.equal(hud.screen.minRows, 20);
+
+  // At 640x360 (16:9), HUD keeps exact 8x16 cells (80x22) without vertical stretching
+  const bWide = hud.screen.computeBlitRect(640, 360);
+  assert.equal(hud.screen.cols, 80);
+  assert.equal(hud.screen.rows, 22);
+  assert.equal(bWide.dstW, 640);
+  assert.equal(bWide.dstH, 352);
+
+  // Chronicle ring buffer keeps latest 4 lines
+  for (let i = 1; i <= 6; i++) {
+    hud.chronicle.push(`Line ${i}`);
+  }
+  assert.deepEqual(Array.from(hud.chronicle.items), ['Line 3', 'Line 4', 'Line 5', 'Line 6']);
+
+  const player = new Player(10, 10);
+  player.hp = 29;
+  player.maxHp = 52;
+  player.mana = 15;
+  player.maxMana = 30;
+  player.exp = 15;
+  player.expToNext = 30;
+
+  const blits: any[] = [];
+  const mockVctx = {
+    imageSmoothingEnabled: true,
+    save() {},
+    restore() {},
+    drawImage(img: any, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) {
+      blits.push({ img, sx, sy, sw, sh, dx, dy, dw, dh });
+    },
+  };
+  const fakeApp = {
+    player,
+    map: { seed: 48291 },
+    dosScreen: new DosScreen(),
+    settings: { ...DEFAULT_SETTINGS, showFps: true },
+    displayFps: 60,
+    displayFrameMs: 2.5,
+    hoveredUiId: null,
+    uiHitBoxes: [] as any[],
+  };
+
+  hud.draw(mockVctx, 640, 480, fakeApp);
+  assert.equal(blits.length, 1);
+  assert.equal(hud.screen.cols, 80);
+  assert.equal(hud.screen.rows, 30);
+
+  // Empty world cell must remain transparent
+  assert.equal(hud.screen.bg[15 * 80 + 40], VGA.TRANSPARENT);
+
+  // Title bar shows CRYPT and FPS
+  const rowText = (r: number) => hud.screen.chars.slice(r * 80, (r + 1) * 80).join('');
+  const titleRow = rowText(1);
+  assert.ok(titleRow.includes('CRYPT'));
+  assert.ok(titleRow.includes('FPS:60'));
+
+  // Bottom stat bar and quick slots
+  const statRow = rowText(27);
+  assert.ok(statRow.includes('HP:[█████▓░░░░] 29/52'));
+  assert.ok(statRow.includes('MP:[█████░░░░░] 15/30'));
+  assert.ok(statRow.includes('EXP:[█████░░░░░] 50%'));
+  const slotRow = rowText(28);
+  assert.ok(slotRow.includes('[1]-- [2]-- [3]-- [4]-- [5]-- [6]-- [7]-- [8]-- [9]--'));
+
+  // Minimap & Chronicle titles rendered when overlaysVisible=true
+  assert.ok(rowText(3).includes('MINIMAP'));
+  assert.ok(rowText(21).includes('CHRONICLE'));
+
+  // Tab toggle hides overlays without touching bars
+  hud.toggleOverlays();
+  hud.draw(mockVctx, 640, 480, fakeApp);
+  assert.equal(rowText(3).includes('MINIMAP'), false);
+  assert.equal(rowText(21).includes('CHRONICLE'), false);
+  assert.ok(rowText(1).includes('CRYPT'));
+  assert.ok(rowText(27).includes('HP:['));
+
+  // Status & Journal dialogs render centered, register [ Close ] hit box, and close cleanly
+  hud.pushDialog(new DosDialog({ kind: 'status', title: 'Character Status' }));
+  fakeApp.uiHitBoxes.length = 0;
+  hud.draw(mockVctx, 640, 480, fakeApp);
+  const fullGridText = hud.screen.chars.join('');
+  assert.ok(fullGridText.includes('Character Status'));
+  assert.ok(fullGridText.includes('Spark'));
+  assert.ok(fullGridText.includes('48291'));
+  assert.equal(fakeApp.uiHitBoxes.some((b: any) => b.id === 'dos-dlg-btn'), true);
+  hud.topDialog().handleKey({ key: 'Escape', code: 'Escape' }, hud, fakeApp);
+  assert.equal(hud.hasDialog(), false);
+
+  hud.pushDialog(new DosDialog({ kind: 'journal', title: 'Journal' }));
+  fakeApp.uiHitBoxes.length = 0;
+  hud.draw(mockVctx, 640, 480, fakeApp);
+  assert.ok(hud.screen.chars.join('').includes('No active quests.'));
+  hud.topDialog().handleClick({ id: 'dos-dlg-btn', meta: 0 }, hud);
+  assert.equal(hud.hasDialog(), false);
+  assert.equal(typeof DosMenu.formatClock(), 'string');
+});
 
