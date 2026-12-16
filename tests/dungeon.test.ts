@@ -117,12 +117,21 @@ const {
   PLAYER_WALL_PEEK_RADIUS_PX,
   ENEMY_WALL_PEEK_RADIUS_PX,
   AsciiRenderer,
+  InputManager,
   DOS_COLORS,
   VGA,
   DOS_THEME,
+  computeDosGrid,
   DosScreen,
   DosDialog,
   DosMenu,
+  DOS_ESC_MENU_ITEMS,
+  CHRONICLE_KIND_COLORS,
+  STAT_BASE,
+  STAT_POINTS_PER_LEVEL,
+  EQUIPMENT_SLOTS,
+  BACKPACK_SIZE,
+  wrapDosText,
   computeHudLayout,
   buildHudStatBarCells,
   HudLayer,
@@ -1128,16 +1137,24 @@ test('DOS_COLORS, DOS_THEME, and DosScreen dynamic full-canvas grid work across 
   assert.equal(b1280.dstH, 960);
 
   const b1920 = screen.computeBlitRect(1920, 1080);
-  assert.equal(screen.cols, 120);
-  assert.equal(screen.rows, 33);
-  assert.equal(b1920.scale, 2);
+  assert.equal(screen.cols, 80);
+  assert.equal(screen.rows, 22);
+  assert.equal(b1920.scale, 3);
+  assert.equal(b1920.dstW, 1920);
+  assert.equal(b1920.dstH, 1056);
 
-  // Small 16:9 preset (640x360) still maintains >= 80x25 grid and covers edge-to-edge
+  // Small 16:9 preset (640x360) maintains >= 80x20 grid with exact 8x16 cells (no vertical stretch)
   const b640Wide = screen.computeBlitRect(640, 360);
   assert.equal(screen.cols, 80);
-  assert.equal(screen.rows, 25);
+  assert.equal(screen.rows, 22);
+  assert.equal(b640Wide.scale, 1);
   assert.equal(b640Wide.dstW, 640);
-  assert.equal(b640Wide.dstH, 360);
+  assert.equal(b640Wide.dstH, 352);
+
+  const g800 = computeDosGrid(800, 600);
+  assert.equal(g800.cols, 100);
+  assert.equal(g800.rows, 37);
+  assert.equal(g800.scale, 1);
 
   // Options dialog omits crtEnabled toggle
   const optsDlg = new DosDialog({ kind: 'options' });
@@ -1285,7 +1302,14 @@ test('HudLayer uses transparent non-stretched DosScreen, partial bar glyphs, chr
   const fullGridText = hud.screen.chars.join('');
   assert.ok(fullGridText.includes('Character Status'));
   assert.ok(fullGridText.includes('Spark'));
+  assert.equal(fullGridText.includes('undefined'), false, 'Status dialog must never display undefined');
   assert.ok(fullGridText.includes('48291'));
+  // Ensure right border of centered 66x18 Status dialog is completely intact (zero overflow)
+  const stBounds = hud.topDialog().centerBounds(hud.screen, 66, 18);
+  for (let r = stBounds.y + 1; r < stBounds.y + stBounds.h - 1; r++) {
+    const ch = hud.screen.chars[r * 80 + stBounds.x + stBounds.w - 1];
+    assert.ok(ch === '║' || ch === '╣', `Status right border overwritten at row ${r}: got '${ch}'`);
+  }
   assert.equal(fakeApp.uiHitBoxes.some((b: any) => b.id === 'dos-dlg-btn'), true);
   hud.topDialog().handleKey({ key: 'Escape', code: 'Escape' }, hud, fakeApp);
   assert.equal(hud.hasDialog(), false);
@@ -1298,4 +1322,301 @@ test('HudLayer uses transparent non-stretched DosScreen, partial bar glyphs, chr
   assert.equal(hud.hasDialog(), false);
   assert.equal(typeof DosMenu.formatClock(), 'string');
 });
+
+test('Player attributes, 5 points per level, SaveManager stats/inventory persistence, and legacy save fallback', () => {
+  const player = new Player(10, 10);
+  assert.deepEqual({ ...player.stats }, { str: STAT_BASE, agi: STAT_BASE, vit: STAT_BASE, eng: STAT_BASE });
+  assert.equal(player.unspentPoints, 0);
+  assert.equal(player.equipment.Weapon.name, 'Rusty Knife');
+  assert.equal(player.backpack.length, BACKPACK_SIZE);
+
+  // Leveling up awards 5 unspent stat points per level
+  const leveled = player.addExp(player.expToNext);
+  assert.equal(leveled, true);
+  assert.equal(player.level, 2);
+  assert.equal(player.unspentPoints, STAT_POINTS_PER_LEVEL);
+
+  // Spend 1 point on each stat and verify derived scaling
+  const prevHp = player.maxHp;
+  const prevMp = player.maxMana;
+  const prevSpd = player.speed;
+  const prevCd = player.cooldownScale;
+  assert.equal(player.spendStatPoint('str'), true);
+  assert.equal(player.knifeBonusDmg, 1);
+  assert.equal(player.spendStatPoint('agi'), true);
+  assert.ok(player.speed > prevSpd);
+  assert.ok(player.cooldownScale < prevCd);
+  assert.equal(player.spendStatPoint('vit'), true);
+  assert.equal(player.maxHp, prevHp + 8);
+  assert.equal(player.spendStatPoint('eng'), true);
+  assert.equal(player.maxMana, prevMp + 5);
+  assert.equal(player.unspentPoints, 1);
+
+  // Backpack stack / add / remove
+  assert.equal(player.addItem({ id: 'hp_pot', name: 'Minor Potion', glyph: '!', color: VGA.BRIGHT_RED, type: 'Potion', desc: 'Restores 20 HP.', count: 2 }), true);
+  assert.equal(player.addItem({ id: 'hp_pot', name: 'Minor Potion', glyph: '!', color: VGA.BRIGHT_RED, type: 'Potion', desc: 'Restores 20 HP.', count: 1 }), true);
+  assert.equal(player.backpack[0].count, 3);
+  assert.equal(player.removeItem('hp_pot', 2), true);
+  assert.equal(player.backpack[0].count, 1);
+  assert.equal(player.removeItem('hp_pot', 1), true);
+  assert.equal(player.backpack[0], null);
+
+  // Save & load round-trip preserves stats, unspentPoints, gold, equipment, backpack
+  player.gold = 125;
+  player.addItem({ id: 'bone_key', name: 'Crypt Key', glyph: 'k', color: VGA.YELLOW, type: 'Key', desc: 'Opens locked grates.', count: 1 });
+  const map = new DungeonMap(MAP_W, MAP_H, 55123);
+  map.updateFogOfWar(map.spawn.x, map.spawn.y, true, 10);
+  const raw = SaveManager.serializeRun(map, player, 1);
+  const dec = SaveManager.deserializeRun(raw, MAP_W * MAP_H);
+  assert.deepEqual({ ...dec.player.stats }, { ...player.stats });
+  assert.equal(dec.player.unspentPoints, 1);
+  assert.equal(dec.inventory.gold, 125);
+  assert.equal(dec.inventory.equipment.Weapon.name, 'Rusty Knife');
+  assert.equal(dec.inventory.backpack[0].name, 'Crypt Key');
+
+  // Legacy save without stats/inventory falls back cleanly
+  const legacyRaw = JSON.parse(JSON.stringify(raw));
+  delete legacyRaw.player.stats;
+  delete legacyRaw.player.unspentPoints;
+  delete legacyRaw.inventory;
+  const legacyDec = SaveManager.deserializeRun(legacyRaw, MAP_W * MAP_H);
+  assert.deepEqual({ ...legacyDec.player.stats }, { str: 10, agi: 10, vit: 10, eng: 10 });
+  assert.equal(legacyDec.player.unspentPoints, 0);
+  assert.equal(legacyDec.inventory.equipment.Weapon.name, 'Rusty Knife');
+  assert.equal(legacyDec.inventory.backpack.length, BACKPACK_SIZE);
+});
+
+test('Functional Minimap (1x2 tiles, enemies, blinking @), wrapped Chronicle, C:Pts, Esc Menu, Death Screen, Inventory, and Help', () => {
+  assert.deepEqual(Array.from(wrapDosText('Slain Giant Rat (+12 EXP) in the dark crypt', 18)), [
+    'Slain Giant Rat',
+    '(+12 EXP) in the',
+    'dark crypt',
+  ]);
+
+  const map = new DungeonMap(MAP_W, MAP_H, 48291);
+  const player = new Player(map.spawn.x, map.spawn.y);
+  player.unspentPoints = 5;
+  map.updateFogOfWar(player.x, player.y, true, 12);
+
+  // Place an active enemy in current player FOV
+  const entities = new EntityManager();
+  entities.enemies[0].active = true;
+  entities.enemies[0].typeId = 0;
+  entities.enemies[0].x = player.x + 2;
+  entities.enemies[0].y = player.y;
+
+  const hud = new HudLayer();
+  hud.log('Entered the crypt (Seed 48291).', 'info');
+  hud.log('Slain Giant Rat (+12 EXP) deep inside the crypt!', 'kill');
+
+  const blits: any[] = [];
+  const mockVctx = {
+    imageSmoothingEnabled: true,
+    save() {},
+    restore() {},
+    drawImage(img: any, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) {
+      blits.push({ img, sx, sy, sw, sh, dx, dy, dw, dh });
+    },
+  };
+  const fakeApp = {
+    time: 0, // blinkOn = true
+    player,
+    map,
+    entities,
+    lastExploredPct: map.getExploredPercent(),
+    deathFocusIdx: 0,
+    dosScreen: new DosScreen(),
+    settings: { ...DEFAULT_SETTINGS, showFps: false },
+    displayFps: 60,
+    displayFrameMs: 1.5,
+    hoveredUiId: null,
+    uiHitBoxes: [] as any[],
+  };
+
+  hud.draw(mockVctx, 800, 600, fakeApp);
+  const cols = hud.screen.cols; // 100
+  const rows = hud.screen.rows; // 37
+  assert.equal(cols, 100);
+  assert.equal(rows, 37);
+
+  // Title bar shows blinking C:Pts 5
+  const titleRow = hud.screen.chars.slice(cols, cols * 2).join('');
+  assert.ok(titleRow.includes('C:Pts 5'));
+
+  // Minimap contains explored '.', '#', bright-red enemy '·', and yellow '@'
+  const layout = computeHudLayout(cols, rows);
+  const mm = layout.minimap;
+  let foundPlayer = false;
+  let foundEnemy = false;
+  let foundWallOrFloor = false;
+  for (let r = mm.y + 1; r < mm.y + mm.h - 1; r++) {
+    for (let c = mm.x + 1; c < mm.x + mm.w - 1; c++) {
+      const idx = r * cols + c;
+      const ch = hud.screen.chars[idx];
+      const fg = hud.screen.fg[idx];
+      if (ch === '@' && fg === VGA.YELLOW) foundPlayer = true;
+      if (ch === '·' && fg === VGA.BRIGHT_RED) foundEnemy = true;
+      if ((ch === '#' && fg === VGA.DARK_GRAY) || (ch === '.' && fg === VGA.BROWN)) foundWallOrFloor = true;
+    }
+  }
+  assert.equal(foundPlayer, true, 'Minimap should render yellow @ at player position');
+  assert.equal(foundEnemy, true, 'Minimap should render bright red · for visible enemy');
+  assert.equal(foundWallOrFloor, true, 'Minimap should render explored # walls and . floors');
+
+  // Chronicle wraps and colors newest entry by kind (kill -> BRIGHT_GREEN), older in DARK_GRAY
+  const chRect = layout.chronicle;
+  let foundBrightGreen = false;
+  let foundDarkGray = false;
+  for (let r = chRect.y + 1; r < chRect.y + chRect.h - 1; r++) {
+    for (let c = chRect.x + 1; c < chRect.x + chRect.w - 1; c++) {
+      const idx = r * cols + c;
+      if (hud.screen.chars[idx] !== ' ') {
+        if (hud.screen.fg[idx] === CHRONICLE_KIND_COLORS.kill) foundBrightGreen = true;
+        if (hud.screen.fg[idx] === VGA.DARK_GRAY) foundDarkGray = true;
+      }
+    }
+  }
+  assert.equal(foundBrightGreen, true, 'Latest chronicle entry should use kind color');
+  assert.equal(foundDarkGray, true, 'Older chronicle entry should be muted dark gray');
+
+  // Inventory dialog renders 66x18 with Equipment, 8x4 Backpack, and Details
+  hud.pushDialog(new DosDialog({ kind: 'inventory', title: 'Inventory' }));
+  fakeApp.uiHitBoxes.length = 0;
+  hud.draw(mockVctx, 800, 600, fakeApp);
+  const invText = hud.screen.chars.join('');
+  assert.ok(invText.includes('Equipment'));
+  assert.ok(invText.includes('Weapon Rusty Knife'));
+  assert.ok(invText.includes('Backpack (8x4)'));
+  assert.ok(invText.includes('Slots: 0/32'));
+  assert.equal(fakeApp.uiHitBoxes.filter((b: any) => b.id === 'dos-inv-equip').length, EQUIPMENT_SLOTS.length);
+  assert.equal(fakeApp.uiHitBoxes.filter((b: any) => b.id === 'dos-inv-pack').length, BACKPACK_SIZE);
+  hud.closeAllDialogs();
+
+  // Esc Menu (43x16) and Death Screen (46x11) render onto transparent DosScreen
+  const overlayScreen = new DosScreen({ transparentBg: true, minCols: 80, minRows: 20, allowStretch: false });
+  overlayScreen.configureForViewport(800, 600);
+  const menuHits: any[] = [];
+  let stateLog = 'paused';
+  const menuApp = {
+    ...fakeApp,
+    setState(s: string) { stateLog = s; },
+    toggleHudDialog() {},
+    openSaveSlotDialog() {},
+    openOptionsDialog() {},
+    openHelpDialog() {},
+    openCustomSeedDialog() {},
+    respawn() { stateLog = 'respawned'; },
+  };
+  const dosMenu = new DosMenu(menuApp);
+  overlayScreen.clear(' ', VGA.LIGHT_GRAY, VGA.TRANSPARENT);
+  dosMenu.drawEscMenu(overlayScreen, menuHits, null);
+  const escText = overlayScreen.chars.join('');
+  assert.ok(escText.includes('╡ System Menu ╞'));
+  assert.ok(escText.includes('Quit to Title'));
+  assert.ok(escText.includes('↑↓ Choose │ Enter Select │ Esc Resume'));
+  assert.equal(menuHits.filter((b: any) => b.id === 'dos-esc-menu').length, DOS_ESC_MENU_ITEMS.length);
+  // Transparent outer margin preserved
+  assert.equal(overlayScreen.bg[0], VGA.TRANSPARENT);
+  // Letter hotkey 'R' resumes
+  dosMenu.handleEscMenuKey({ key: 'r', code: 'KeyR' });
+  assert.equal(stateLog, 'playing');
+
+  // Death screen renders 2 buttons and handles R/Q
+  const deathHits: any[] = [];
+  overlayScreen.clear(' ', VGA.LIGHT_GRAY, VGA.TRANSPARENT);
+  dosMenu.drawDeathScreen(overlayScreen, deathHits, null, menuApp);
+  const deathText = overlayScreen.chars.join('');
+  assert.ok(deathText.includes('╡ YOU DIED ╞'));
+  assert.ok(deathText.includes('[ Respawn ]'));
+  assert.ok(deathText.includes('[ Quit to Title ]'));
+  assert.equal(deathHits.filter((b: any) => b.id === 'dos-death-btn').length, 2);
+  dosMenu.handleDeathKey({ key: 'r', code: 'KeyR' });
+  assert.equal(stateLog, 'respawned');
+  dosMenu.handleDeathKey({ key: 'q', code: 'KeyQ' });
+  assert.equal(stateLog, 'title');
+
+  // Help dialog uses 58x16 and omits removed F4/F5 bindings
+  const helpHits: any[] = [];
+  overlayScreen.clear(' ', VGA.LIGHT_GRAY, VGA.TRANSPARENT);
+  new DosDialog({ kind: 'help', title: 'Help' }).draw(overlayScreen, helpHits, null, menuApp);
+  const helpText = overlayScreen.chars.join('');
+  assert.ok(helpText.includes('Help - Controls'));
+  assert.ok(helpText.includes('Arrow Keys'));
+  assert.ok(helpText.includes('C / I / S / J'));
+  assert.equal(helpText.includes('F4'), false);
+  assert.equal(helpText.includes('F5'), false);
+});
+
+test('Spells menu dialog (S) displays spell specs inside frame, equips spells, and InputManager uses arrow keys only', () => {
+  const player = new Player(10, 10);
+  const hud = new HudLayer();
+  let selectedIdx = player.activeSpellId;
+  const fakeApp = {
+    time: 0,
+    player,
+    map: { seed: 12345 },
+    entities: new EntityManager(),
+    dosScreen: new DosScreen(),
+    settings: { ...DEFAULT_SETTINGS, showFps: false },
+    displayFps: 60,
+    displayFrameMs: 1.0,
+    hoveredUiId: null,
+    uiHitBoxes: [] as any[],
+    selectSpell(idx: number) {
+      selectedIdx = idx;
+      player.activeSpellId = idx;
+      hud.dirty = true;
+    },
+  };
+  const mockVctx = {
+    imageSmoothingEnabled: true,
+    save() {},
+    restore() {},
+    drawImage() {},
+  };
+
+  hud.pushDialog(new DosDialog({ kind: 'spells', title: 'Spells', spellIdx: 0, focusIdx: 0 }));
+  hud.draw(mockVctx, 800, 600, fakeApp);
+  const text = hud.screen.chars.join('');
+  assert.ok(text.includes('╡ Spells ╞'));
+  assert.ok(text.includes('Known Spells'));
+  assert.ok(text.includes('Spell Specs'));
+  assert.ok(text.includes('Damage:   15-20'));
+  assert.ok(text.includes('Mana:     10 MP'));
+  assert.equal(text.includes('undefined'), false);
+  assert.equal(fakeApp.uiHitBoxes.filter((b: any) => b.id === 'dos-spell-row').length, SPELL_TYPE_LIST.length);
+
+  // Border integrity check on 64x16 Spells dialog
+  const sb = hud.topDialog().centerBounds(hud.screen, 64, 16);
+  for (let r = sb.y + 1; r < sb.y + sb.h - 1; r++) {
+    const ch = hud.screen.chars[r * 100 + sb.x + sb.w - 1];
+    assert.ok(ch === '║' || ch === '╣', `Spells right border overwritten at row ${r}: got '${ch}'`);
+  }
+
+  // ArrowDown + Enter equips Fire (index 1)
+  hud.topDialog().handleKey({ key: 'ArrowDown', code: 'ArrowDown' }, hud, fakeApp);
+  hud.topDialog().handleKey({ key: 'Enter', code: 'Enter' }, hud, fakeApp);
+  assert.equal(selectedIdx, 1);
+  assert.equal(player.activeSpellId, 1);
+
+  // Number hotkey '3' equips Frost (index 2)
+  hud.topDialog().handleKey({ key: '3', code: 'Digit3' }, hud, fakeApp);
+  assert.equal(player.activeSpellId, 2);
+
+  // Clicking spell row 3 equips Poison (index 3)
+  hud.topDialog().handleClick({ id: 'dos-spell-row', meta: 3 }, hud, fakeApp);
+  assert.equal(player.activeSpellId, 3);
+
+  // Pressing S closes Spells dialog
+  hud.topDialog().handleKey({ key: 's', code: 'KeyS' }, hud, fakeApp);
+  assert.equal(hud.hasDialog(), false);
+
+  // InputManager movement uses Arrow keys only (WASD does not move character)
+  const wasdHeld = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
+  assert.deepEqual({ ...InputManager.prototype.getMoveVector.call({ held: wasdHeld }) }, { x: 0, y: 0 }, 'WASD keys must not produce movement vector');
+  const arrowHeld = new Set(['ArrowRight', 'ArrowUp']);
+  assert.deepEqual({ ...InputManager.prototype.getMoveVector.call({ held: arrowHeld }) }, { x: 1, y: -1 }, 'Arrow keys must produce movement vector');
+});
+
+
 
